@@ -1,4 +1,4 @@
-import { parseMarkdown, filterItems, collectTags, pickRandom } from './parser.js';
+import { parseMarkdown, filterItems, collectTags, pickRandom, tokenizeText } from './parser.js';
 
 const DB_NAME = 'hppy-db';
 const STORE = 'state';
@@ -23,6 +23,7 @@ const els = {
   spin: $('spin'),
   tags: $('tags'),
   list: $('list'),
+  sad: $('sad'),
   fileInput: $('file-input'),
   dialog: $('source-dialog'),
   sourceStatus: $('source-status'),
@@ -38,6 +39,7 @@ const state = {
   handle: null,
   people: [],
   items: [],
+  sadItems: [],
   person: 'all',
   selectedTags: new Set(),
   currentPick: null,
@@ -100,6 +102,7 @@ async function loadText(text, { filename = 'list.md', handle = null, persist = t
   state.handle = handle;
   state.people = parsed.people;
   state.items = parsed.items;
+  state.sadItems = parsed.sadItems;
   if (state.person !== 'all' && !state.people.includes(state.person)) {
     state.person = 'all';
   }
@@ -157,7 +160,7 @@ async function chooseFile() {
 }
 
 async function loadSample() {
-  const res = await fetch('./sample.md');
+  const res = await fetch('./sample.md', { cache: 'no-cache' });
   const text = await res.text();
   await loadText(text, { filename: 'sample.md', handle: null });
   els.dialog.close();
@@ -198,7 +201,28 @@ function kickerText(item, idx) {
   return icon ? `${icon} ${label}` : label;
 }
 
-function fillCard(kickerEl, textEl, metaEl, item, kickerIdx) {
+function renderRichText(container, text, { interactive = true } = {}) {
+  const nodes = tokenizeText(text).map((tok) => {
+    if (tok.type === 'text') return document.createTextNode(tok.value);
+    const el = document.createElement(interactive ? 'a' : 'span');
+    el.className = 'item-link';
+    el.textContent = tok.label;
+    if (interactive) {
+      el.href = tok.href;
+      el.target = '_blank';
+      el.rel = 'noopener noreferrer';
+    }
+    const arrow = document.createElement('span');
+    arrow.className = 'link-arrow';
+    arrow.setAttribute('aria-hidden', 'true');
+    arrow.textContent = '↗';
+    el.append(arrow);
+    return el;
+  });
+  container.replaceChildren(...nodes);
+}
+
+function fillCard(kickerEl, textEl, metaEl, item, kickerIdx, { interactive = true } = {}) {
   if (!item) {
     kickerEl.textContent = 'Random pick';
     textEl.textContent = 'No matching ideas';
@@ -206,16 +230,17 @@ function fillCard(kickerEl, textEl, metaEl, item, kickerIdx) {
     return;
   }
   kickerEl.textContent = kickerText(item, kickerIdx);
-  textEl.textContent = item.text;
+  renderRichText(textEl, item.text, { interactive });
   metaEl.textContent = [item.person, ...item.tags.map((t) => `#${t}`)].join(' · ');
 }
 
+const isDeckDisabled = () => els.spin.getAttribute('aria-disabled') === 'true';
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 let isAnimating = false;
 let flickDir = 1;
 
 function dealNext(direction = flickDir) {
-  if (els.spin.disabled || isAnimating) return;
+  if (isDeckDisabled() || isAnimating) return;
   const filtered = filterItems(state.items, { person: state.person, tags: state.selectedTags });
   if (filtered.length < 2) return;
 
@@ -261,9 +286,9 @@ function dealNext(direction = flickDir) {
 }
 
 function renderDeck() {
-  fillCard(els.pickKicker, els.pickText, els.pickMeta, state.currentPick, state.kickerIndex);
+  fillCard(els.pickKicker, els.pickText, els.pickMeta, state.currentPick, state.kickerIndex, { interactive: true });
   if (state.nextPick) {
-    fillCard(els.backKicker, els.backText, els.backMeta, state.nextPick, state.kickerIndex + 1);
+    fillCard(els.backKicker, els.backText, els.backMeta, state.nextPick, state.kickerIndex + 1, { interactive: false });
   }
 }
 
@@ -281,9 +306,65 @@ function syncTheme() {
     NAMED_THEMES[key] || THEME_CYCLE[Math.max(idx, 0) % THEME_CYCLE.length];
 }
 
+function renderSad() {
+  const visible = state.person === 'all'
+    ? state.sadItems
+    : state.sadItems.filter((item) => item.person === state.person);
+
+  els.sad.hidden = visible.length === 0;
+  if (!visible.length) {
+    els.sad.replaceChildren();
+    return;
+  }
+
+  const appendItems = (parent, items) => {
+    items.forEach((item, i) => {
+      if (i > 0) {
+        const sep = document.createElement('span');
+        sep.className = 'sad-sep';
+        sep.setAttribute('aria-hidden', 'true');
+        sep.textContent = '•';
+        parent.append(sep);
+      }
+      const span = document.createElement('span');
+      renderRichText(span, item.text, { interactive: true });
+      parent.append(span);
+    });
+  };
+
+  if (state.person !== 'all') {
+    const p = document.createElement('p');
+    const label = document.createElement('span');
+    label.className = 'sad-label';
+    label.textContent = 'Sad? Could be one of these: ';
+    p.append(label);
+    appendItems(p, visible);
+    els.sad.replaceChildren(p);
+    return;
+  }
+
+  const heading = document.createElement('p');
+  heading.className = 'sad-label';
+  heading.textContent = 'Sad? Could be one of these:';
+
+  const lines = [heading];
+  for (const person of state.people) {
+    const group = visible.filter((item) => item.person === person);
+    if (!group.length) continue;
+    const p = document.createElement('p');
+    const who = document.createElement('span');
+    who.className = 'sad-label';
+    who.textContent = person;
+    p.append(who, document.createTextNode(' — '));
+    appendItems(p, group);
+    lines.push(p);
+  }
+  els.sad.replaceChildren(...lines);
+}
+
 function render() {
   syncTheme();
-  const hasItems = state.items.length > 0;
+  const hasItems = state.items.length > 0 || state.sadItems.length > 0;
   els.empty.hidden = hasItems;
   els.app.hidden = !hasItems;
   els.who.hidden = !hasItems;
@@ -294,8 +375,11 @@ function render() {
   const when = state.updatedAt
     ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(state.updatedAt)
     : '';
+  const summary = state.sadItems.length
+    ? `${state.items.length} happy · ${state.sadItems.length} sad`
+    : `${state.items.length} items`;
   els.sourceStatus.textContent = hasItems
-    ? `${state.filename} · ${state.items.length} items${when ? ` · ${when}` : ''}`
+    ? `${state.filename} · ${summary}${when ? ` · ${when}` : ''}`
     : 'No file loaded yet.';
 
   if (!hasItems) return;
@@ -341,7 +425,8 @@ function render() {
   // Filter items and update roulette & list
   const filtered = filterItems(state.items, { person: state.person, tags: state.selectedTags });
   const canSpin = filtered.length >= 2;
-  els.spin.disabled = !canSpin;
+  els.spin.setAttribute('aria-disabled', String(!canSpin));
+  els.spin.tabIndex = canSpin ? 0 : -1;
   els.pickBack.hidden = !canSpin;
   els.pickStack.hidden = filtered.length < 3;
   els.deckHint.hidden = !canSpin;
@@ -359,7 +444,7 @@ function render() {
   const rows = filtered.map((item) => {
     const li = document.createElement('li');
     const textSpan = document.createElement('span');
-    textSpan.textContent = item.text;
+    renderRichText(textSpan, item.text, { interactive: true });
     li.append(textSpan);
 
     const showPerson = state.person === 'all' && state.people.length > 1;
@@ -385,6 +470,7 @@ function render() {
     return li;
   });
   els.list.replaceChildren(...rows);
+  renderSad();
 }
 
 // Event wiring
@@ -412,7 +498,7 @@ function updateSheen(e) {
 
 els.spin.addEventListener('pointerdown', (e) => {
   updateSheen(e);
-  if (els.spin.disabled || isAnimating || e.button > 0) return;
+  if (isDeckDisabled() || isAnimating || e.button > 0 || e.target.closest('a')) return;
   drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, t0: performance.now(), locked: false };
 });
 
@@ -461,8 +547,16 @@ const endDrag = (e) => {
 
 els.spin.addEventListener('pointerup', endDrag);
 els.spin.addEventListener('pointercancel', endDrag);
-els.spin.addEventListener('click', () => {
-  if (!suppressClick) dealNext();
+els.spin.addEventListener('click', (e) => {
+  if (!suppressClick && !e.target.closest('a')) dealNext();
+});
+
+els.spin.addEventListener('keydown', (e) => {
+  if (e.target !== els.spin) return;
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault();
+    dealNext();
+  }
 });
 
 els.openSource.addEventListener('click', () => els.dialog.showModal());
@@ -487,6 +581,7 @@ els.clearData.addEventListener('click', async () => {
   state.handle = null;
   state.people = [];
   state.items = [];
+  state.sadItems = [];
   state.person = 'all';
   state.selectedTags.clear();
   state.currentPick = null;
@@ -509,7 +604,7 @@ els.fileInput.addEventListener('change', async () => {
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'r' || e.metaKey || e.ctrlKey || e.altKey || els.dialog.open) return;
   if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
-  if (!els.spin.disabled && !els.app.hidden) dealNext();
+  if (!isDeckDisabled() && !els.app.hidden) dealNext();
 });
 
 // Auto-refresh linked file when returning to app

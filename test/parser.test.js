@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseMarkdown, filterItems, collectTags, pickRandom } from '../parser.js';
+import { parseMarkdown, filterItems, collectTags, pickRandom, tokenizeText } from '../parser.js';
 
 describe('parseMarkdown', () => {
   it('parses ## headings as people and extracts inline #tags', () => {
@@ -66,11 +66,42 @@ describe('parseMarkdown', () => {
 
   it('falls back to top-level # headings when no ## headings exist', () => {
     const md = '# Me\n- Coffee #quick\n\n# Partner\n- Bath #cozy';
-    const { people, items } = parseMarkdown(md);
+    const { people, items, sadItems } = parseMarkdown(md);
     assert.deepEqual(people, ['Me', 'Partner']);
     assert.equal(items.length, 2);
+    assert.equal(sadItems.length, 0);
     assert.equal(items[0].person, 'Me');
     assert.equal(items[1].person, 'Partner');
+  });
+
+  it('parses # Person with ## happy and ## sad subsections', () => {
+    const md = [
+      '# Me',
+      '## happy',
+      '- Coffee #quick',
+      '## sad',
+      '- Poor sleep',
+      '- Skipped lunch',
+      '',
+      '# Kid',
+      '- Blanket fort #play',
+      '## Sadness makers',
+      '- Hungry',
+      '- Overtired',
+    ].join('\n');
+
+    const { people, items, sadItems } = parseMarkdown(md);
+    assert.deepEqual(people, ['Me', 'Kid']);
+    assert.deepEqual(items, [
+      { person: 'Me', text: 'Coffee', tags: ['quick'] },
+      { person: 'Kid', text: 'Blanket fort', tags: ['play'] },
+    ]);
+    assert.deepEqual(sadItems, [
+      { person: 'Me', text: 'Poor sleep' },
+      { person: 'Me', text: 'Skipped lunch' },
+      { person: 'Kid', text: 'Hungry' },
+      { person: 'Kid', text: 'Overtired' },
+    ]);
   });
 });
 
@@ -121,5 +152,27 @@ describe('pickRandom', () => {
       assert.notEqual(next, prev);
       prev = next;
     }
+  });
+});
+
+describe('tokenizeText', () => {
+  it('parses markdown links and bare URLs while trimming trailing punctuation', () => {
+    assert.deepEqual(
+      tokenizeText('Bake tart [recipe](https://example.com/tart) or visit https://www.asoftmurmur.com/.'),
+      [
+        { type: 'text', value: 'Bake tart ' },
+        { type: 'link', label: 'recipe', href: 'https://example.com/tart' },
+        { type: 'text', value: ' or visit ' },
+        { type: 'link', label: 'asoftmurmur.com', href: 'https://www.asoftmurmur.com/' },
+        { type: 'text', value: '.' },
+      ],
+    );
+  });
+
+  it('ignores non-http(s) links safely as plain text', () => {
+    assert.deepEqual(
+      tokenizeText('Bad [click](javascript:alert(1)) text'),
+      [{ type: 'text', value: 'Bad [click](javascript:alert(1)) text' }],
+    );
   });
 });

@@ -73,18 +73,19 @@
             <span id="back-text" class="pick-text"></span>
             <span id="back-meta" class="pick-meta"></span>
           </div>
-          <button id="spin" type="button" class="pick" aria-label="Random pick — swipe or tap for another">
+          <div id="spin" class="pick" role="button" tabindex="0" aria-label="Random pick — swipe or tap for another">
             <span class="pick-kicker">
               <span id="pick-kicker"></span>
               <span id="deck-hint" aria-hidden="true">⇄</span>
             </span>
             <span id="pick-text" class="pick-text" aria-live="polite"></span>
             <span id="pick-meta" class="pick-meta"></span>
-          </button>
+          </div>
         </div>
       </section>
 
       <ul id="list" class="list"></ul>
+      <aside id="sad" class="sad" aria-label="Sadness makers" hidden></aside>
     </div>
   </main>
 
@@ -102,7 +103,7 @@
     </div>
     <details class="help">
       <summary>Format &amp; sync tips</summary>
-      <p>Use <code>## Headings</code> (or top-level <code># Headings</code>) for each person and bullet lines with inline <code>#tags</code>.</p>
+      <p>Use <code># Person</code> with <code>## happy</code> and optional <code>## sad</code> sections (or flat <code>## Person</code> headings), and bullet lines with inline <code>#tags</code>.</p>
       <p>Swipe or tap the card to deal another pick; click <strong>hppy</strong> to clear filters and return to All.</p>
       <p>On desktop Chrome/Edge and Pixel Chrome, reloading reads your linked file directly. On Pixel, you can also tap <strong>Share → hppy</strong> from a file or note app.</p>
     </details>

@@ -35,7 +35,7 @@
     transition: background-color 220ms ease;
   }
 
-  body, header, main, section, search, dialog, ul, li, p, h1, button, select, a, output {
+  body, header, main, section, search, dialog, div, ul, li, p, h1, button, select, a, output {
     box-sizing: border-box;
   }
 
@@ -268,9 +268,9 @@
     }
 
     & > * { position: relative; z-index: 1; }
-    &:is(:hover, .dragging):not(:disabled)::before { opacity: 1; }
-    &:active:not(:disabled) { cursor: grabbing; }
-    &:disabled { opacity: 1; cursor: default; box-shadow: none; }
+    &:is(:hover, .dragging):not([aria-disabled="true"])::before { opacity: 1; }
+    &:active:not([aria-disabled="true"]) { cursor: grabbing; }
+    &[aria-disabled="true"] { opacity: 1; cursor: default; box-shadow: none; }
     &.dragging, &.snap { transition: none; }
   }
 
@@ -377,6 +377,43 @@
       color: var(--ink);
       font-weight: 550;
     }
+  }
+
+  .item-link {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 0.16em;
+    text-decoration-color: color-mix(in oklch, var(--ink) 40%, transparent);
+    transition: text-decoration-color 120ms ease;
+
+    &:hover { text-decoration-color: var(--ink); }
+  }
+
+  .link-arrow {
+    font-size: 0.78em;
+    opacity: 0.65;
+    margin-inline-start: 0.15em;
+  }
+
+  .sad {
+    display: grid;
+    gap: 0.35rem;
+    margin-block-start: 1.75rem;
+    padding-block-start: 1rem;
+    border-block-start: 1px solid color-mix(in oklch, var(--ink) 9%, transparent);
+    font-size: 0.82rem;
+    line-height: 1.6;
+    color: color-mix(in oklch, var(--ink) 54%, var(--bg));
+  }
+
+  .sad-label {
+    font-weight: 550;
+    color: color-mix(in oklch, var(--ink) 72%, var(--bg));
+  }
+
+  .sad-sep {
+    opacity: 0.55;
+    padding-inline: 0.25rem;
   }
 
   dialog {

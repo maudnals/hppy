@@ -1,25 +1,52 @@
 const H1_RE = /^#\s+(.+?)\s*#*$/;
 const H2_RE = /^##\s+(.+?)\s*#*$/;
+const MOOD_HAPPY_RE = /^happ(?:y|iness)(?:\s+makers)?$/i;
+const MOOD_SAD_RE = /^sad(?:ness)?(?:\s+makers)?$/i;
 const BULLET_RE = /^\s*(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+\.\s+)(.+)$/;
 const TAG_RE = /(?:^|\s)#([\p{L}\p{N}][\p{L}\p{N}_-]*)/gu;
 
+function moodOf(heading) {
+  if (MOOD_HAPPY_RE.test(heading)) return 'happy';
+  if (MOOD_SAD_RE.test(heading)) return 'sad';
+  return null;
+}
+
 export function parseMarkdown(markdown = '') {
   const lines = markdown.split(/\r?\n/);
-  const headingRe = lines.some((l) => H2_RE.test(l)) ? H2_RE : H1_RE;
+  const hasH1 = lines.some((l) => H1_RE.test(l));
+  const hasH2 = lines.some((l) => H2_RE.test(l));
+  const hasMoodH2 = hasH1 && lines.some((l) => {
+    const m = l.match(H2_RE);
+    return m && moodOf(m[1].trim()) !== null;
+  });
+
+  const personRe = hasMoodH2 || !hasH2 ? H1_RE : H2_RE;
   const people = [];
   const peopleSet = new Set();
   const items = [];
+  const sadItems = [];
   let currentPerson = null;
+  let currentMode = 'happy';
 
   for (const rawLine of lines) {
-    const headingMatch = rawLine.match(headingRe);
-    if (headingMatch) {
-      currentPerson = headingMatch[1].trim();
+    const personMatch = rawLine.match(personRe);
+    if (personMatch) {
+      currentPerson = personMatch[1].trim();
+      currentMode = 'happy';
       if (currentPerson && !peopleSet.has(currentPerson)) {
         peopleSet.add(currentPerson);
         people.push(currentPerson);
       }
       continue;
+    }
+
+    if (hasMoodH2) {
+      const h2Match = rawLine.match(H2_RE);
+      if (h2Match) {
+        const mood = moodOf(h2Match[1].trim());
+        if (mood) currentMode = mood;
+        continue;
+      }
     }
 
     const bulletMatch = rawLine.match(BULLET_RE);
@@ -49,10 +76,14 @@ export function parseMarkdown(markdown = '') {
       people.push(person);
     }
 
-    items.push({ person, text, tags });
+    if (currentMode === 'sad') {
+      sadItems.push({ person, text });
+    } else {
+      items.push({ person, text, tags });
+    }
   }
 
-  return { people, items };
+  return { people, items, sadItems };
 }
 
 export function filterItems(items, { person = 'all', tags = [] } = {}) {
@@ -80,4 +111,52 @@ export function pickRandom(items, previous = null) {
   const buf = new Uint32Array(1);
   crypto.getRandomValues(buf);
   return candidates[buf[0] % candidates.length];
+}
+
+const LINK_RE = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()]+)/g;
+
+function safeUrl(raw) {
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+export function tokenizeText(text = '') {
+  const tokens = [];
+  let lastIndex = 0;
+
+  for (const match of text.matchAll(LINK_RE)) {
+    const [full, mdLabel, mdHref, bareRaw] = match;
+    let start = match.index;
+    let end = start + full.length;
+    let href = mdHref;
+    let label = mdLabel;
+
+    if (bareRaw) {
+      const trimmed = bareRaw.replace(/[.,;:!?]+$/, '');
+      end = start + trimmed.length;
+      href = trimmed;
+    }
+
+    const parsed = safeUrl(href);
+    if (!parsed) continue;
+
+    if (start > lastIndex) {
+      tokens.push({ type: 'text', value: text.slice(lastIndex, start) });
+    }
+    tokens.push({
+      type: 'link',
+      label: label ? label.trim() : parsed.hostname.replace(/^www\./, ''),
+      href: parsed.href,
+    });
+    lastIndex = end;
+  }
+
+  if (lastIndex < text.length) {
+    tokens.push({ type: 'text', value: text.slice(lastIndex) });
+  }
+  return tokens;
 }

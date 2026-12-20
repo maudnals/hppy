@@ -30,25 +30,27 @@ A minimalistic, completely private, offline-first **happiness makers roulette** 
 Keep a single `.md` file anywhere you prefer (local folder, Syncthing, Google Drive, etc.):
 
 ```markdown
-# Happiness Makers
-
-## Me
+# Me
+## happy
 - Morning coffee on the balcony #quick #home #free
 - Trail walk in the woods #outdoors #free #energy
 
-## Partner
+## sad
+- Poor sleep
+- Skipped lunch
+
+# Partner
+## happy
 - Surprise pastry from the bakery #food #quick
 
-## Us
-- Sunset walk by the river #outdoors #free #evening
-
-## Kid
-- Build a blanket fort in the living room #home #play #free
+## sad
+- Back-to-back meetings
 ```
 
-- **Headings**: Uses `## Headings` for people (ignoring a top-level `# Title`). If your file has no `##` headings at all, it automatically falls back to top-level `# Headings` (`# Me`, `# Alex`, etc.). Keep all person headings at the same level.
+- **Headings**: Use `# Person` with optional `## happy` and `## sad` subsections (also accepts `## happiness` / `## sadness` / `## sadness makers`, case-insensitive). Files without `## happy` / `## sad` subsections also work seamlessly (either `# Title` + `## Person` or top-level `# Person`).
 - **Items**: Supports `-`, `*`, `+`, task lists (`- [ ]` / `- [x]`), and numbered items (`1.`).
-- **Tags**: Inline Unicode-safe `#tags` are extracted as lowercase filters and stripped from the item text. All content is rendered via `textContent` (never `innerHTML`).
+- **Sadness makers**: Displayed as a quiet, muted, text-only reminder at the bottom of the list (`Sad? Could be one of these: item1 • item2 • …`), grouped per person in **All** view and unaffected by `#tag` filters.
+- **Tags & links**: Inline Unicode-safe `#tags` are extracted as lowercase filters and stripped from the item text. Markdown links (`[label](https://...)`) and bare `https://` URLs render as safe clickable links (opening in a new tab with `noopener noreferrer`, zero `innerHTML`).
 
 ---
 
