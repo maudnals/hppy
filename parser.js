@@ -1,5 +1,6 @@
 const H1_RE = /^#\s+(.+?)\s*#*$/;
 const H2_RE = /^##\s+(.+?)\s*#*$/;
+const H3_RE = /^###\s+(.+?)\s*#*$/;
 const MOOD_HAPPY_RE = /^happ(?:y|iness)(?:\s+makers)?$/i;
 const MOOD_SAD_RE = /^sad(?:ness)?(?:\s+makers)?$/i;
 const BULLET_RE = /^\s*(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+\.\s+)(.+)$/;
@@ -11,16 +12,22 @@ function moodOf(heading) {
   return null;
 }
 
+function hasMoodAt(lines, re) {
+  return lines.some((l) => {
+    const m = l.match(re);
+    return m && moodOf(m[1].trim()) !== null;
+  });
+}
+
 export function parseMarkdown(markdown = '') {
   const lines = markdown.split(/\r?\n/);
   const hasH1 = lines.some((l) => H1_RE.test(l));
   const hasH2 = lines.some((l) => H2_RE.test(l));
-  const hasMoodH2 = hasH1 && lines.some((l) => {
-    const m = l.match(H2_RE);
-    return m && moodOf(m[1].trim()) !== null;
-  });
+  const hasMoodH3 = hasH2 && hasMoodAt(lines, H3_RE);
+  const hasMoodH2 = !hasMoodH3 && hasH1 && hasMoodAt(lines, H2_RE);
 
-  const personRe = hasMoodH2 || !hasH2 ? H1_RE : H2_RE;
+  const personRe = hasMoodH3 ? H2_RE : hasMoodH2 || !hasH2 ? H1_RE : H2_RE;
+  const moodRe = hasMoodH3 ? H3_RE : hasMoodH2 ? H2_RE : null;
   const people = [];
   const peopleSet = new Set();
   const items = [];
@@ -40,10 +47,10 @@ export function parseMarkdown(markdown = '') {
       continue;
     }
 
-    if (hasMoodH2) {
-      const h2Match = rawLine.match(H2_RE);
-      if (h2Match) {
-        const mood = moodOf(h2Match[1].trim());
+    if (moodRe) {
+      const moodMatch = rawLine.match(moodRe);
+      if (moodMatch) {
+        const mood = moodOf(moodMatch[1].trim());
         if (mood) currentMode = mood;
         continue;
       }

@@ -175,14 +175,20 @@ function toggleTag(tag) {
 
 const KICKERS = ['How about…', 'Little boost', 'Try this', 'Why not', 'Good one', 'Right now?'];
 const TAG_EMOJI = [
-  [['music', 'dance', 'song', 'album', 'musique'], '🎧'],
+  [['music', 'dance', 'song', 'album', 'musique'], '🎶'],
   [['food', 'eat', 'bake', 'pastry', 'cook', 'recipe', 'cuisine', 'repas'], '🍜'],
   [['coffee', 'tea', 'café', 'thé'], '☕'],
-  [['outdoors', 'nature', 'walk', 'trail', 'woods', 'park', 'river', 'extérieur', 'balade'], '🌿'],
+  [['create', 'art', 'craft', 'photo', 'project'], '🎨'],
+  [['outdoors', 'nature', 'walk', 'trail', 'woods', 'park', 'river', 'extérieur', 'balade'], '🌳'],
   [['play', 'game', 'fort', 'playground', 'fun', 'jeu', 'jeux'], '🎈'],
+  [['city', 'museum', 'concert', 'ville'], '🏙️'],
+  [['social', 'friends', 'party', 'amis'], '💙'],
+  [['mind', 'mental', 'reflect'], '🧠'],
+  [['solo'], '🌚'],
+  [['body', 'sport', 'sports', 'yoga', 'swim', 'corps'], '🫧'],
   [['evening', 'night', 'sunset', 'soir', 'nuit'], '🌙'],
   [['cozy', 'bath', 'candles', 'quiet', 'read', 'book', 'calm', 'lecture'], '🕯️'],
-  [['energy', 'run', 'sport', 'move'], '⚡'],
+  [['energy', 'run', 'move'], '⚡'],
   [['weekend', 'trip', 'sun', 'été'], '☀️'],
   [['home', 'indoors', 'maison'], '🏡'],
 ];

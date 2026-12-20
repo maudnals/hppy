@@ -103,6 +103,35 @@ describe('parseMarkdown', () => {
       { person: 'Kid', text: 'Overtired' },
     ]);
   });
+
+  it('parses ## Person with ### happy and ### sad subsections (ignoring # doc title)', () => {
+    const md = [
+      '# Happiness & Sadness',
+      '',
+      '## Me',
+      '### happy',
+      '- Walk #outdoors',
+      '### sad',
+      '- Poor sleep',
+      '',
+      '## Partner',
+      '### happy',
+      '- Pastry #food',
+      '### sad',
+      '- Too many meetings',
+    ].join('\n');
+
+    const { people, items, sadItems } = parseMarkdown(md);
+    assert.deepEqual(people, ['Me', 'Partner']);
+    assert.deepEqual(items, [
+      { person: 'Me', text: 'Walk', tags: ['outdoors'] },
+      { person: 'Partner', text: 'Pastry', tags: ['food'] },
+    ]);
+    assert.deepEqual(sadItems, [
+      { person: 'Me', text: 'Poor sleep' },
+      { person: 'Partner', text: 'Too many meetings' },
+    ]);
+  });
 });
 
 describe('filterItems & collectTags', () => {

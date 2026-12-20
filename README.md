@@ -47,7 +47,7 @@ Keep a single `.md` file anywhere you prefer (local folder, Syncthing, Google Dr
 - Back-to-back meetings
 ```
 
-- **Headings**: Use `# Person` with optional `## happy` and `## sad` subsections (also accepts `## happiness` / `## sadness` / `## sadness makers`, case-insensitive). Files without `## happy` / `## sad` subsections also work seamlessly (either `# Title` + `## Person` or top-level `# Person`).
+- **Headings**: Use `# Person` with optional `## happy` / `## sad` subsections, **or** `## Person` with `### happy` / `### sad` (great if you like a `# Document Title` at the top). Also accepts `happiness`, `sadness`, and `sadness makers` (case-insensitive), as well as flat files without mood subsections.
 - **Items**: Supports `-`, `*`, `+`, task lists (`- [ ]` / `- [x]`), and numbered items (`1.`).
 - **Sadness makers**: Displayed as a quiet, muted, text-only reminder at the bottom of the list (`Sad? Could be one of these: item1 • item2 • …`), grouped per person in **All** view and unaffected by `#tag` filters.
 - **Tags & links**: Inline Unicode-safe `#tags` are extracted as lowercase filters and stripped from the item text. Markdown links (`[label](https://...)`) and bare `https://` URLs render as safe clickable links (opening in a new tab with `noopener noreferrer`, zero `innerHTML`).
