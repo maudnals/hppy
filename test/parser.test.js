@@ -1,0 +1,125 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { parseMarkdown, filterItems, collectTags, pickRandom } from '../parser.js';
+
+describe('parseMarkdown', () => {
+  it('parses ## headings as people and extracts inline #tags', () => {
+    const md = [
+      '# Happiness Makers',
+      '',
+      '## Me',
+      '- Coffee on the balcony #quick #home',
+      '* Trail run #Outdoors #energy #outdoors',
+      '',
+      '## Us',
+      '- [ ] Sunset walk #outdoors #free',
+      'Some plain note to ignore',
+      '',
+      '## Kid',
+      '+ Blanket fort #home #play',
+    ].join('\n');
+
+    const { people, items } = parseMarkdown(md);
+    assert.deepEqual(people, ['Me', 'Us', 'Kid']);
+    assert.equal(items.length, 4);
+    assert.deepEqual(items[0], {
+      person: 'Me',
+      text: 'Coffee on the balcony',
+      tags: ['quick', 'home'],
+    });
+    assert.deepEqual(items[1], {
+      person: 'Me',
+      text: 'Trail run',
+      tags: ['outdoors', 'energy'],
+    });
+    assert.deepEqual(items[2], {
+      person: 'Us',
+      text: 'Sunset walk',
+      tags: ['outdoors', 'free'],
+    });
+    assert.deepEqual(items[3], {
+      person: 'Kid',
+      text: 'Blanket fort',
+      tags: ['home', 'play'],
+    });
+  });
+
+  it('handles Unicode tags, CRLF line endings, and items before any heading', () => {
+    const md = '- Café au soleil #été #extérieur\r\n## Me\r\n- Nap #cozy-time';
+    const { people, items } = parseMarkdown(md);
+    assert.deepEqual(people, ['General', 'Me']);
+    assert.deepEqual(items[0], {
+      person: 'General',
+      text: 'Café au soleil',
+      tags: ['été', 'extérieur'],
+    });
+    assert.deepEqual(items[1].tags, ['cozy-time']);
+  });
+
+  it('merges duplicate headings without repeating them in people', () => {
+    const md = '## Me\n- A #one\n## Us\n- B\n## Me\n- C #two';
+    const { people, items } = parseMarkdown(md);
+    assert.deepEqual(people, ['Me', 'Us']);
+    assert.equal(items.length, 3);
+    assert.equal(items[2].person, 'Me');
+  });
+
+  it('falls back to top-level # headings when no ## headings exist', () => {
+    const md = '# Me\n- Coffee #quick\n\n# Partner\n- Bath #cozy';
+    const { people, items } = parseMarkdown(md);
+    assert.deepEqual(people, ['Me', 'Partner']);
+    assert.equal(items.length, 2);
+    assert.equal(items[0].person, 'Me');
+    assert.equal(items[1].person, 'Partner');
+  });
+});
+
+describe('filterItems & collectTags', () => {
+  const { items } = parseMarkdown([
+    '## Me',
+    '- Walk #outdoors #free',
+    '- Tea #home #free',
+    '## Kid',
+    '- Fort #home #play',
+  ].join('\n'));
+
+  it('filters by person and ORs multiple tags', () => {
+    assert.equal(filterItems(items, { person: 'all', tags: [] }).length, 3);
+    assert.equal(filterItems(items, { person: 'Me', tags: [] }).length, 2);
+    assert.deepEqual(
+      filterItems(items, { person: 'Me', tags: ['outdoors', 'home'] }).map((i) => i.text),
+      ['Walk', 'Tea'],
+    );
+    assert.deepEqual(
+      filterItems(items, { person: 'Kid', tags: ['outdoors', 'play'] }).map((i) => i.text),
+      ['Fort'],
+    );
+    assert.equal(filterItems(items, { person: 'Kid', tags: ['outdoors'] }).length, 0);
+  });
+
+  it('collects sorted unique tags scoped to selected person', () => {
+    assert.deepEqual(collectTags(items, 'all'), ['free', 'home', 'outdoors', 'play']);
+    assert.deepEqual(collectTags(items, 'Kid'), ['home', 'play']);
+  });
+});
+
+describe('pickRandom', () => {
+  it('returns null for empty list and single item for length 1', () => {
+    assert.equal(pickRandom([]), null);
+    const single = [{ person: 'Me', text: 'Tea', tags: [] }];
+    assert.equal(pickRandom(single, single[0]), single[0]);
+  });
+
+  it('never repeats the previous item when 2+ items exist', () => {
+    const items = [
+      { person: 'Me', text: 'A', tags: [] },
+      { person: 'Me', text: 'B', tags: [] },
+    ];
+    let prev = items[0];
+    for (let i = 0; i < 20; i++) {
+      const next = pickRandom(items, prev);
+      assert.notEqual(next, prev);
+      prev = next;
+    }
+  });
+});

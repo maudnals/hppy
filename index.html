@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#faf9f7">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#141413">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self';">
+  <title>hppy</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header>
+    <h1>
+      <button id="home" type="button" class="brand">
+        <svg class="brand-icon" viewBox="3 3 13 13" width="16" height="16" shape-rendering="crispEdges" aria-hidden="true">
+          <g fill="currentColor">
+            <rect x="9" y="3" width="1" height="2"/>
+            <rect x="9" y="14" width="1" height="2"/>
+            <rect x="3" y="9" width="2" height="1"/>
+            <rect x="14" y="9" width="2" height="1"/>
+            <rect x="4" y="4" width="1" height="1"/>
+            <rect x="5" y="5" width="1" height="1"/>
+            <rect x="14" y="4" width="1" height="1"/>
+            <rect x="13" y="5" width="1" height="1"/>
+            <rect x="4" y="14" width="1" height="1"/>
+            <rect x="5" y="13" width="1" height="1"/>
+            <rect x="14" y="14" width="1" height="1"/>
+            <rect x="13" y="13" width="1" height="1"/>
+            <rect x="8" y="7" width="3" height="5"/>
+            <rect x="7" y="8" width="5" height="3"/>
+          </g>
+        </svg>
+        hppy
+      </button>
+    </h1>
+    <select id="who" aria-label="Filter by person" hidden></select>
+    <div class="actions">
+      <button id="reload" type="button" class="icon-btn" aria-label="Reload Markdown file" hidden>↻</button>
+      <button id="open-source" type="button" class="icon-btn" aria-label="Source file and data options">⋯</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="empty" class="empty">
+      <p class="lead">Your private happiness makers roulette.</p>
+      <p class="muted">Load a local Markdown file (<code>## Me</code>, <code>- Walk #outdoors</code>). Everything stays on this device.</p>
+      <div class="empty-actions">
+        <button id="choose-empty" type="button" class="primary">Choose .md file</button>
+        <button id="sample-empty" type="button">Try sample list</button>
+      </div>
+    </section>
+
+    <div id="app" hidden>
+      <search class="filters" aria-label="Filter by tag">
+        <div id="tags" class="tags" role="group" aria-label="Tags"></div>
+      </search>
+
+      <section class="roulette" aria-label="Random pick">
+        <div class="deck">
+          <div id="pick-stack" class="pick-stack" aria-hidden="true"></div>
+          <div id="pick-back" class="pick-back" aria-hidden="true">
+            <span class="pick-kicker">
+              <span id="back-kicker"></span>
+              <span>⇄</span>
+            </span>
+            <span id="back-text" class="pick-text"></span>
+            <span id="back-meta" class="pick-meta"></span>
+          </div>
+          <button id="spin" type="button" class="pick" aria-label="Random pick — swipe or tap for another">
+            <span class="pick-kicker">
+              <span id="pick-kicker"></span>
+              <span id="deck-hint" aria-hidden="true">⇄</span>
+            </span>
+            <span id="pick-text" class="pick-text" aria-live="polite"></span>
+            <span id="pick-meta" class="pick-meta"></span>
+          </button>
+        </div>
+      </section>
+
+      <ul id="list" class="list"></ul>
+    </div>
+  </main>
+
+  <input id="file-input" type="file" accept=".md,.txt,text/markdown,text/plain" hidden>
+
+  <dialog id="source-dialog" closedby="any" aria-labelledby="source-title">
+    <h1 id="source-title">Source file</h1>
+    <p id="source-status" class="muted"></p>
+    <div class="dialog-actions">
+      <button id="choose-dialog" type="button" class="primary" autofocus>Choose .md file</button>
+      <button id="reload-dialog" type="button" hidden>Reload linked file</button>
+      <a href="./sample.md" download="happiness.md" class="btn-link">Download sample .md</a>
+      <button id="sample-dialog" type="button">Load sample list</button>
+      <button id="clear-data" type="button" class="danger" hidden>Clear local data</button>
+    </div>
+    <details class="help">
+      <summary>Format &amp; sync tips</summary>
+      <p>Use <code>## Headings</code> (or top-level <code># Headings</code>) for each person and bullet lines with inline <code>#tags</code>.</p>
+      <p>Swipe or tap the card to deal another pick; click <strong>hppy</strong> to clear filters and return to All.</p>
+      <p>On desktop Chrome/Edge and Pixel Chrome, reloading reads your linked file directly. On Pixel, you can also tap <strong>Share → hppy</strong> from a file or note app.</p>
+    </details>
+    <form method="dialog" class="dialog-footer">
+      <button value="close">Close</button>
+    </form>
+  </dialog>
+
+  <p id="toast" class="toast" role="status" aria-live="polite" hidden></p>
+</body>
+</html>

@@ -1,0 +1,14 @@
+# macOS
+.DS_Store
+._*
+
+# Personal lists (keep private data out of git)
+happiness.md
+*.local.md
+
+# Editors & logs
+.vscode/
+.idea/
+*.log
+.env*
+node_modules/

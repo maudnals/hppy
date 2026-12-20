@@ -1,0 +1,595 @@
+import { parseMarkdown, filterItems, collectTags, pickRandom } from './parser.js';
+
+const DB_NAME = 'hppy-db';
+const STORE = 'state';
+const KEY = 'current';
+
+const $ = (id) => document.getElementById(id);
+const els = {
+  who: $('who'),
+  reload: $('reload'),
+  openSource: $('open-source'),
+  empty: $('empty'),
+  app: $('app'),
+  pickStack: $('pick-stack'),
+  pickBack: $('pick-back'),
+  backKicker: $('back-kicker'),
+  backText: $('back-text'),
+  backMeta: $('back-meta'),
+  pickKicker: $('pick-kicker'),
+  deckHint: $('deck-hint'),
+  pickText: $('pick-text'),
+  pickMeta: $('pick-meta'),
+  spin: $('spin'),
+  tags: $('tags'),
+  list: $('list'),
+  fileInput: $('file-input'),
+  dialog: $('source-dialog'),
+  sourceStatus: $('source-status'),
+  reloadDialog: $('reload-dialog'),
+  clearData: $('clear-data'),
+  toast: $('toast'),
+};
+
+const state = {
+  text: '',
+  filename: '',
+  updatedAt: null,
+  handle: null,
+  people: [],
+  items: [],
+  person: 'all',
+  selectedTags: new Set(),
+  currentPick: null,
+  nextPick: null,
+  kickerIndex: 0,
+};
+
+let toastTimer;
+
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function dbGet() {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const req = db.transaction(STORE, 'readonly').objectStore(STORE).get(KEY);
+    req.onsuccess = () => resolve(req.result || null);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function dbSet(value) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).put(value, KEY);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function dbClear() {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).delete(KEY);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+function notify(message) {
+  els.toast.textContent = message;
+  els.toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { els.toast.hidden = true; }, 2600);
+}
+
+async function loadText(text, { filename = 'list.md', handle = null, persist = true } = {}) {
+  const parsed = parseMarkdown(text);
+  state.text = text;
+  state.filename = filename;
+  state.updatedAt = Date.now();
+  state.handle = handle;
+  state.people = parsed.people;
+  state.items = parsed.items;
+  if (state.person !== 'all' && !state.people.includes(state.person)) {
+    state.person = 'all';
+  }
+  state.currentPick = null;
+  state.nextPick = null;
+  if (persist) {
+    await dbSet({ text, filename, updatedAt: state.updatedAt, handle });
+  }
+  render();
+}
+
+async function readHandle(handle, { request = false, silentUnchanged = false } = {}) {
+  if (!handle) return false;
+  try {
+    let perm = await handle.queryPermission({ mode: 'read' });
+    if (perm !== 'granted' && request) {
+      perm = await handle.requestPermission({ mode: 'read' });
+    }
+    els.reload.dataset.needsPermission = String(perm !== 'granted');
+    if (perm !== 'granted') return false;
+
+    const file = await handle.getFile();
+    const text = await file.text();
+    const changed = text !== state.text || file.name !== state.filename;
+    if (changed || !state.items.length) {
+      await loadText(text, { filename: file.name, handle });
+      notify(`Updated from ${file.name}`);
+    } else if (!silentUnchanged) {
+      notify('Already up to date');
+    }
+    return true;
+  } catch {
+    els.reload.dataset.needsPermission = 'true';
+    if (!silentUnchanged) notify('Could not read file — choose it again');
+    return false;
+  }
+}
+
+async function chooseFile() {
+  if ('showOpenFilePicker' in window) {
+    try {
+      const [handle] = await window.showOpenFilePicker({
+        multiple: false,
+        types: [{ description: 'Markdown or text', accept: { 'text/markdown': ['.md'], 'text/plain': ['.txt'] } }],
+      });
+      await readHandle(handle, { request: true });
+      els.dialog.close();
+      return;
+    } catch (err) {
+      if (err.name === 'AbortError') return;
+    }
+  }
+  els.fileInput.value = '';
+  els.fileInput.click();
+}
+
+async function loadSample() {
+  const res = await fetch('./sample.md');
+  const text = await res.text();
+  await loadText(text, { filename: 'sample.md', handle: null });
+  els.dialog.close();
+  notify('Loaded sample list');
+}
+
+function toggleTag(tag) {
+  if (state.selectedTags.has(tag)) state.selectedTags.delete(tag);
+  else state.selectedTags.add(tag);
+  render();
+}
+
+const KICKERS = ['How about…', 'Little boost', 'Try this', 'Why not', 'Good one', 'Right now?'];
+const TAG_EMOJI = [
+  [['music', 'dance', 'song', 'album', 'musique'], '🎧'],
+  [['food', 'eat', 'bake', 'pastry', 'cook', 'recipe', 'cuisine', 'repas'], '🍜'],
+  [['coffee', 'tea', 'café', 'thé'], '☕'],
+  [['outdoors', 'nature', 'walk', 'trail', 'woods', 'park', 'river', 'extérieur', 'balade'], '🌿'],
+  [['play', 'game', 'fort', 'playground', 'fun', 'jeu', 'jeux'], '🎈'],
+  [['evening', 'night', 'sunset', 'soir', 'nuit'], '🌙'],
+  [['cozy', 'bath', 'candles', 'quiet', 'read', 'book', 'calm', 'lecture'], '🕯️'],
+  [['energy', 'run', 'sport', 'move'], '⚡'],
+  [['weekend', 'trip', 'sun', 'été'], '☀️'],
+  [['home', 'indoors', 'maison'], '🏡'],
+];
+
+function emojiFor(item) {
+  if (!item?.tags?.length) return '';
+  for (const [keys, emoji] of TAG_EMOJI) {
+    if (item.tags.some((t) => keys.includes(t))) return emoji;
+  }
+  return '✦';
+}
+
+function kickerText(item, idx) {
+  const label = KICKERS[idx % KICKERS.length];
+  const icon = emojiFor(item);
+  return icon ? `${icon} ${label}` : label;
+}
+
+function fillCard(kickerEl, textEl, metaEl, item, kickerIdx) {
+  if (!item) {
+    kickerEl.textContent = 'Random pick';
+    textEl.textContent = 'No matching ideas';
+    metaEl.textContent = '';
+    return;
+  }
+  kickerEl.textContent = kickerText(item, kickerIdx);
+  textEl.textContent = item.text;
+  metaEl.textContent = [item.person, ...item.tags.map((t) => `#${t}`)].join(' · ');
+}
+
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+let isAnimating = false;
+let flickDir = 1;
+
+function dealNext(direction = flickDir) {
+  if (els.spin.disabled || isAnimating) return;
+  const filtered = filterItems(state.items, { person: state.person, tags: state.selectedTags });
+  if (filtered.length < 2) return;
+
+  flickDir = -direction;
+  navigator.vibrate?.(12);
+
+  const commit = () => {
+    state.currentPick =
+      state.nextPick && filtered.includes(state.nextPick)
+        ? state.nextPick
+        : pickRandom(filtered, state.currentPick);
+    state.kickerIndex = (state.kickerIndex + 1) % KICKERS.length;
+    state.nextPick = pickRandom(filtered, state.currentPick);
+
+    els.spin.classList.add('snap');
+    els.spin.style.transform = '';
+    els.spin.style.opacity = '';
+    renderDeck();
+    void els.spin.offsetWidth;
+    els.spin.classList.remove('snap');
+
+    els.pickBack.classList.add('snap');
+    els.pickBack.style.transform = '';
+    els.pickBack.style.opacity = '';
+    void els.pickBack.offsetWidth;
+    els.pickBack.classList.remove('snap');
+
+    isAnimating = false;
+  };
+
+  if (reducedMotion()) {
+    commit();
+    return;
+  }
+
+  isAnimating = true;
+  els.spin.classList.remove('dragging');
+  els.spin.style.transform = `translateX(${direction * 115}%) rotate(${direction * 10}deg)`;
+  els.spin.style.opacity = '0';
+  els.pickBack.style.transform = 'none';
+  els.pickBack.style.opacity = '1';
+  setTimeout(commit, 195);
+}
+
+function renderDeck() {
+  fillCard(els.pickKicker, els.pickText, els.pickMeta, state.currentPick, state.kickerIndex);
+  if (state.nextPick) {
+    fillCard(els.backKicker, els.backText, els.backMeta, state.nextPick, state.kickerIndex + 1);
+  }
+}
+
+const NAMED_THEMES = { me: 'blue', partner: 'green', us: 'pink', kid: 'teal', kids: 'teal' };
+const THEME_CYCLE = ['blue', 'green', 'pink', 'teal', 'sage', 'clay'];
+
+function syncTheme() {
+  if (state.person === 'all') {
+    delete document.documentElement.dataset.theme;
+    return;
+  }
+  const key = state.person.trim().toLowerCase();
+  const idx = state.people.indexOf(state.person);
+  document.documentElement.dataset.theme =
+    NAMED_THEMES[key] || THEME_CYCLE[Math.max(idx, 0) % THEME_CYCLE.length];
+}
+
+function render() {
+  syncTheme();
+  const hasItems = state.items.length > 0;
+  els.empty.hidden = hasItems;
+  els.app.hidden = !hasItems;
+  els.who.hidden = !hasItems;
+  els.reload.hidden = !hasItems;
+  els.reloadDialog.hidden = !state.handle;
+  els.clearData.hidden = !hasItems;
+
+  const when = state.updatedAt
+    ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(state.updatedAt)
+    : '';
+  els.sourceStatus.textContent = hasItems
+    ? `${state.filename} · ${state.items.length} items${when ? ` · ${when}` : ''}`
+    : 'No file loaded yet.';
+
+  if (!hasItems) return;
+
+  // Populate top-level person dropdown
+  const options = [['all', 'All'], ...state.people.map((p) => [p, p])].map(([val, label]) => {
+    const opt = document.createElement('option');
+    opt.value = val;
+    opt.textContent = label;
+    opt.selected = val === state.person;
+    return opt;
+  });
+  els.who.replaceChildren(...options);
+
+  // Scope available tags to currently selected person
+  const availableTags = collectTags(state.items, state.person);
+  for (const tag of [...state.selectedTags]) {
+    if (!availableTags.includes(tag)) state.selectedTags.delete(tag);
+  }
+
+  const tagButtons = availableTags.map((tag) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'tag';
+    btn.textContent = `#${tag}`;
+    btn.setAttribute('aria-pressed', String(state.selectedTags.has(tag)));
+    btn.addEventListener('click', () => toggleTag(tag));
+    return btn;
+  });
+  if (state.selectedTags.size > 0) {
+    const clearBtn = document.createElement('button');
+    clearBtn.type = 'button';
+    clearBtn.className = 'link-btn';
+    clearBtn.textContent = 'Clear';
+    clearBtn.addEventListener('click', () => {
+      state.selectedTags.clear();
+      render();
+    });
+    tagButtons.push(clearBtn);
+  }
+  els.tags.replaceChildren(...tagButtons);
+
+  // Filter items and update roulette & list
+  const filtered = filterItems(state.items, { person: state.person, tags: state.selectedTags });
+  const canSpin = filtered.length >= 2;
+  els.spin.disabled = !canSpin;
+  els.pickBack.hidden = !canSpin;
+  els.pickStack.hidden = filtered.length < 3;
+  els.deckHint.hidden = !canSpin;
+
+  if (!state.currentPick || !filtered.includes(state.currentPick)) {
+    state.currentPick = pickRandom(filtered, null);
+  }
+  if (!canSpin) {
+    state.nextPick = null;
+  } else if (!state.nextPick || !filtered.includes(state.nextPick) || state.nextPick === state.currentPick) {
+    state.nextPick = pickRandom(filtered, state.currentPick);
+  }
+  renderDeck();
+
+  const rows = filtered.map((item) => {
+    const li = document.createElement('li');
+    const textSpan = document.createElement('span');
+    textSpan.textContent = item.text;
+    li.append(textSpan);
+
+    const showPerson = state.person === 'all' && state.people.length > 1;
+    if (showPerson || item.tags.length) {
+      const meta = document.createElement('span');
+      meta.className = 'item-meta';
+      if (showPerson) {
+        const whoSpan = document.createElement('span');
+        whoSpan.textContent = item.person;
+        meta.append(whoSpan);
+      }
+      for (const tag of item.tags) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'item-tag';
+        btn.textContent = `#${tag}`;
+        btn.setAttribute('aria-pressed', String(state.selectedTags.has(tag)));
+        btn.addEventListener('click', () => toggleTag(tag));
+        meta.append(btn);
+      }
+      li.append(meta);
+    }
+    return li;
+  });
+  els.list.replaceChildren(...rows);
+}
+
+// Event wiring
+$('home').addEventListener('click', () => {
+  state.person = 'all';
+  state.selectedTags.clear();
+  render();
+});
+
+els.who.addEventListener('change', () => {
+  state.person = els.who.value;
+  render();
+});
+
+// Card-deck swipe + tap interaction
+let drag = null;
+let suppressClick = false;
+
+function updateSheen(e) {
+  if (reducedMotion()) return;
+  const r = els.spin.getBoundingClientRect();
+  els.spin.style.setProperty('--gx', `${e.clientX - r.left}px`);
+  els.spin.style.setProperty('--gy', `${e.clientY - r.top}px`);
+}
+
+els.spin.addEventListener('pointerdown', (e) => {
+  updateSheen(e);
+  if (els.spin.disabled || isAnimating || e.button > 0) return;
+  drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, t0: performance.now(), locked: false };
+});
+
+els.spin.addEventListener('pointermove', (e) => {
+  updateSheen(e);
+  if (!drag || e.pointerId !== drag.id) return;
+  const dx = e.clientX - drag.x0;
+  const dy = e.clientY - drag.y0;
+  if (!drag.locked) {
+    if (Math.hypot(dx, dy) < 8) return;
+    if (Math.abs(dy) > Math.abs(dx)) {
+      drag = null;
+      return;
+    }
+    drag.locked = true;
+    els.spin.setPointerCapture(e.pointerId);
+    els.spin.classList.add('dragging');
+  }
+  drag.dx = dx;
+  const progress = Math.min(1, Math.abs(dx) / 140);
+  els.spin.style.transform = `translateX(${dx}px) rotate(${dx * 0.035}deg)`;
+  els.spin.style.opacity = String(1 - progress * 0.35);
+  els.pickBack.style.transform =
+    `translateY(${(1 - progress) * 5}px) scale(${0.965 + progress * 0.035}) rotate(${(1 - progress) * -1.1}deg)`;
+  els.pickBack.style.opacity = String(0.65 + progress * 0.35);
+});
+
+const endDrag = (e) => {
+  if (!drag || e.pointerId !== drag.id) return;
+  const { dx, t0, locked } = drag;
+  drag = null;
+  if (!locked) return;
+  suppressClick = true;
+  setTimeout(() => { suppressClick = false; }, 0);
+  els.spin.classList.remove('dragging');
+  const velocity = Math.abs(dx) / Math.max(1, performance.now() - t0);
+  if (Math.abs(dx) > 70 || (velocity > 0.45 && Math.abs(dx) > 24)) {
+    dealNext(dx >= 0 ? 1 : -1);
+  } else {
+    els.spin.style.transform = '';
+    els.spin.style.opacity = '';
+    els.pickBack.style.transform = '';
+    els.pickBack.style.opacity = '';
+  }
+};
+
+els.spin.addEventListener('pointerup', endDrag);
+els.spin.addEventListener('pointercancel', endDrag);
+els.spin.addEventListener('click', () => {
+  if (!suppressClick) dealNext();
+});
+
+els.openSource.addEventListener('click', () => els.dialog.showModal());
+$('choose-empty').addEventListener('click', chooseFile);
+$('choose-dialog').addEventListener('click', chooseFile);
+$('sample-empty').addEventListener('click', loadSample);
+$('sample-dialog').addEventListener('click', loadSample);
+
+const handleReloadClick = async () => {
+  if (state.handle) await readHandle(state.handle, { request: true });
+  else await chooseFile();
+  if (els.dialog.open) els.dialog.close();
+};
+els.reload.addEventListener('click', handleReloadClick);
+els.reloadDialog.addEventListener('click', handleReloadClick);
+
+els.clearData.addEventListener('click', async () => {
+  await dbClear();
+  state.text = '';
+  state.filename = '';
+  state.updatedAt = null;
+  state.handle = null;
+  state.people = [];
+  state.items = [];
+  state.person = 'all';
+  state.selectedTags.clear();
+  state.currentPick = null;
+  state.nextPick = null;
+  els.reload.dataset.needsPermission = 'false';
+  render();
+  els.dialog.close();
+  notify('Local data cleared');
+});
+
+els.fileInput.addEventListener('change', async () => {
+  const file = els.fileInput.files?.[0];
+  if (!file) return;
+  await loadText(await file.text(), { filename: file.name, handle: null });
+  els.dialog.close();
+  notify(`Loaded ${file.name}`);
+});
+
+// Keyboard shortcut: press 'r' to flick card
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'r' || e.metaKey || e.ctrlKey || e.altKey || els.dialog.open) return;
+  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+  if (!els.spin.disabled && !els.app.hidden) dealNext();
+});
+
+// Auto-refresh linked file when returning to app
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && state.handle) {
+    readHandle(state.handle, { request: false, silentUnchanged: true });
+  }
+});
+
+// Desktop drag & drop
+document.addEventListener('dragover', (e) => {
+  e.preventDefault();
+  document.body.classList.add('dragging');
+});
+document.addEventListener('dragleave', (e) => {
+  if (!e.relatedTarget) document.body.classList.remove('dragging');
+});
+document.addEventListener('drop', async (e) => {
+  e.preventDefault();
+  document.body.classList.remove('dragging');
+  const item = e.dataTransfer?.items?.[0];
+  if (item?.getAsFileSystemHandle) {
+    const handle = await item.getAsFileSystemHandle();
+    if (handle?.kind === 'file') {
+      await readHandle(handle, { request: true });
+      return;
+    }
+  }
+  const file = e.dataTransfer?.files?.[0];
+  if (file) {
+    await loadText(await file.text(), { filename: file.name, handle: null });
+    notify(`Loaded ${file.name}`);
+  }
+});
+
+// Safari light-dismiss fallback for <dialog closedby="any">
+if (!('closedBy' in HTMLDialogElement.prototype)) {
+  const outside = (e, d) => {
+    const r = d.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  let pressedOutside = false;
+  els.dialog.addEventListener('pointerdown', (e) => { pressedOutside = outside(e, els.dialog); });
+  els.dialog.addEventListener('pointerup', (e) => {
+    if (pressedOutside && outside(e, els.dialog)) els.dialog.close();
+  });
+}
+
+// PWA File Handling API ("Open with hppy")
+if ('launchQueue' in window) {
+  window.launchQueue.setConsumer(async (params) => {
+    const handle = params.files?.[0];
+    if (handle) await readHandle(handle, { request: true });
+  });
+}
+
+// Initial hydration from IndexedDB
+(async () => {
+  const saved = await dbGet().catch(() => null);
+  if (saved?.text) {
+    await loadText(saved.text, {
+      filename: saved.filename || 'list.md',
+      handle: saved.handle || null,
+      persist: false,
+    });
+    state.updatedAt = saved.updatedAt || null;
+    render();
+    if (saved.handle) {
+      await readHandle(saved.handle, { request: false, silentUnchanged: true });
+    }
+  } else {
+    render();
+  }
+
+  if (location.search.includes('shared=1')) {
+    history.replaceState(null, '', './');
+    notify('Updated from shared note');
+  }
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+})();
