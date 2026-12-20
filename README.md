@@ -91,9 +91,9 @@ Android Chrome requires a secure context (`https://` or `http://localhost`) to i
 ### 1. Initial Install on Pixel via USB
 
 1. On your Pixel, enable **USB debugging** (*Settings → Developer options → USB debugging*) and connect your phone to your Mac with a USB cable.
-2. On your Mac, serve this folder locally:
+2. On your computer, serve this folder locally:
    ```sh
-   cd /Users/maudnalpas/Code/hppy
+   cd path/to/hppy
    python3 -m http.server 8080
    ```
 3. Forward port `8080` from your Pixel to your Mac using **either**:

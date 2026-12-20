@@ -178,7 +178,6 @@
     text-align: center;
     justify-items: center;
 
-    .lead { font-size: 1.25rem; font-weight: 600; text-wrap: balance; }
     .muted { max-inline-size: 28rem; text-wrap: pretty; }
   }
 
