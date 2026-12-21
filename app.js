@@ -21,6 +21,7 @@ const els = {
   pickText: $('pick-text'),
   pickMeta: $('pick-meta'),
   spin: $('spin'),
+  filters: $('filters'),
   tags: $('tags'),
   clearTags: $('clear-tags'),
   list: $('list'),
@@ -41,6 +42,7 @@ const state = {
   people: [],
   items: [],
   sadItems: [],
+  ideas: [],
   person: 'all',
   selectedTags: new Set(),
   currentPick: null,
@@ -104,7 +106,12 @@ async function loadText(text, { filename = 'list.md', handle = null, persist = t
   state.people = parsed.people;
   state.items = parsed.items;
   state.sadItems = parsed.sadItems;
-  if (state.person !== 'all' && !state.people.includes(state.person)) {
+  state.ideas = parsed.ideas;
+  if (state.person === IDEAS_KEY && !state.ideas.length) {
+    state.person = 'all';
+  } else if (!state.people.length && state.ideas.length) {
+    state.person = IDEAS_KEY;
+  } else if (state.person !== 'all' && state.person !== IDEAS_KEY && !state.people.includes(state.person)) {
     state.person = 'all';
   }
   state.currentPick = null;
@@ -174,7 +181,11 @@ function toggleTag(tag) {
   render();
 }
 
+const IDEAS_KEY = '__ideas__';
+const isIdeasView = () => state.person === IDEAS_KEY;
+
 const KICKERS = ['How about…', 'Little boost', 'Try this', 'Why not', 'Good one', 'Right now?'];
+const IDEA_KICKERS = ['✦ Idea', '✦ Thought', '✦ Reminder', '✦ Note', '✦ Keep in mind'];
 const TAG_EMOJI = [
   [['music', 'dance', 'song', 'album'], '🎶'],
   [['food', 'eat', 'bake', 'pastry', 'cook', 'recipe'], '🍜'],
@@ -231,14 +242,25 @@ function renderRichText(container, text, { interactive = true } = {}) {
 
 function fillCard(kickerEl, textEl, metaEl, item, kickerIdx, { interactive = true } = {}) {
   if (!item) {
-    kickerEl.textContent = 'Random pick';
+    kickerEl.textContent = isIdeasView() ? '✦ Ideas' : 'Random pick';
     textEl.textContent = 'No matching ideas';
+    metaEl.textContent = '';
+    return;
+  }
+  if (isIdeasView()) {
+    kickerEl.textContent = IDEA_KICKERS[kickerIdx % IDEA_KICKERS.length];
+    renderRichText(textEl, item.text, { interactive });
     metaEl.textContent = '';
     return;
   }
   kickerEl.textContent = kickerText(item, kickerIdx);
   renderRichText(textEl, item.text, { interactive });
   metaEl.textContent = [item.person, ...item.tags.map((t) => `#${t}`)].join(' · ');
+}
+
+function currentPool() {
+  if (isIdeasView()) return state.ideas;
+  return filterItems(state.items, { person: state.person, tags: state.selectedTags });
 }
 
 const isDeckDisabled = () => els.spin.getAttribute('aria-disabled') === 'true';
@@ -248,7 +270,7 @@ let flickDir = 1;
 
 function dealNext(direction = flickDir) {
   if (isDeckDisabled() || isAnimating) return;
-  const filtered = filterItems(state.items, { person: state.person, tags: state.selectedTags });
+  const filtered = currentPool();
   if (filtered.length < 2) return;
 
   flickDir = -direction;
@@ -259,7 +281,7 @@ function dealNext(direction = flickDir) {
       state.nextPick && filtered.includes(state.nextPick)
         ? state.nextPick
         : pickRandom(filtered, state.currentPick);
-    state.kickerIndex = (state.kickerIndex + 1) % KICKERS.length;
+    state.kickerIndex = (state.kickerIndex + 1) % (isIdeasView() ? IDEA_KICKERS.length : KICKERS.length);
     state.nextPick = pickRandom(filtered, state.currentPick);
 
     els.spin.classList.add('snap');
@@ -303,6 +325,10 @@ const NAMED_THEMES = { me: 'blue', partner: 'green', us: 'pink', kid: 'teal', ki
 const THEME_CYCLE = ['blue', 'green', 'pink', 'teal', 'sage', 'clay'];
 
 function syncTheme() {
+  if (isIdeasView()) {
+    document.documentElement.dataset.theme = 'ideas';
+    return;
+  }
   if (state.person === 'all') {
     delete document.documentElement.dataset.theme;
     return;
@@ -314,9 +340,11 @@ function syncTheme() {
 }
 
 function renderSad() {
-  const visible = state.person === 'all'
-    ? state.sadItems
-    : state.sadItems.filter((item) => item.person === state.person);
+  const visible = isIdeasView()
+    ? []
+    : state.person === 'all'
+      ? state.sadItems
+      : state.sadItems.filter((item) => item.person === state.person);
 
   els.sad.hidden = visible.length === 0;
   if (!visible.length) {
@@ -371,7 +399,7 @@ function renderSad() {
 
 function render() {
   syncTheme();
-  const hasItems = state.items.length > 0 || state.sadItems.length > 0;
+  const hasItems = state.items.length > 0 || state.sadItems.length > 0 || state.ideas.length > 0;
   els.empty.hidden = hasItems;
   els.app.hidden = !hasItems;
   els.who.hidden = !hasItems;
@@ -382,17 +410,18 @@ function render() {
   const when = state.updatedAt
     ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(state.updatedAt)
     : '';
-  const summary = state.sadItems.length
-    ? `${state.items.length} happy · ${state.sadItems.length} sad`
-    : `${state.items.length} items`;
+  const parts = [];
+  if (state.items.length) parts.push(`${state.items.length} happy`);
+  if (state.sadItems.length) parts.push(`${state.sadItems.length} sad`);
+  if (state.ideas.length) parts.push(`${state.ideas.length} ideas`);
   els.sourceStatus.textContent = hasItems
-    ? `${state.filename} · ${summary}${when ? ` · ${when}` : ''}`
+    ? `${state.filename} · ${parts.join(' · ')}${when ? ` · ${when}` : ''}`
     : 'No file loaded yet.';
 
   if (!hasItems) return;
 
-  // Populate 1-tap person segmented bar
-  const personButtons = [['all', 'All'], ...state.people.map((p) => [p, p])].map(([val, label]) => {
+  // Populate 1-tap person segmented bar (+ separated Ideas pill)
+  const makeWhoBtn = (val, label) => {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'who-btn';
@@ -404,11 +433,25 @@ function render() {
       render();
     });
     return btn;
-  });
-  els.who.replaceChildren(...personButtons);
+  };
 
-  // Scope available tags to currently selected person
-  const availableTags = collectTags(state.items, state.person);
+  const whoNodes = [];
+  if (state.people.length) {
+    whoNodes.push(makeWhoBtn('all', 'All'), ...state.people.map((p) => makeWhoBtn(p, p)));
+  }
+  if (state.ideas.length) {
+    if (whoNodes.length) {
+      const sep = document.createElement('span');
+      sep.className = 'who-sep';
+      sep.setAttribute('aria-hidden', 'true');
+      whoNodes.push(sep);
+    }
+    whoNodes.push(makeWhoBtn(IDEAS_KEY, 'Ideas'));
+  }
+  els.who.replaceChildren(...whoNodes);
+
+  // Scope available tags to currently selected person (hidden on Ideas)
+  const availableTags = isIdeasView() ? [] : collectTags(state.items, state.person);
   for (const tag of [...state.selectedTags]) {
     if (!availableTags.includes(tag)) state.selectedTags.delete(tag);
   }
@@ -423,13 +466,14 @@ function render() {
     return btn;
   });
   els.tags.replaceChildren(...tagButtons);
+  els.filters.hidden = availableTags.length === 0;
   els.clearTags.hidden = state.selectedTags.size === 0;
   if (state.selectedTags.size > 0) {
     els.clearTags.textContent = state.selectedTags.size > 1 ? `× Clear (${state.selectedTags.size})` : '× Clear';
   }
 
   // Filter items and update roulette & list
-  const filtered = filterItems(state.items, { person: state.person, tags: state.selectedTags });
+  const filtered = currentPool();
   const canSpin = filtered.length >= 2;
   els.spin.setAttribute('aria-disabled', String(!canSpin));
   els.spin.tabIndex = canSpin ? 0 : -1;
@@ -453,7 +497,7 @@ function render() {
     renderRichText(textSpan, item.text, { interactive: true });
     li.append(textSpan);
 
-    if (state.person === 'all' && state.people.length > 1) {
+    if (!isIdeasView() && state.person === 'all' && state.people.length > 1) {
       const whoSpan = document.createElement('span');
       whoSpan.className = 'item-who';
       whoSpan.textContent = item.person;
@@ -574,6 +618,7 @@ els.clearData.addEventListener('click', async () => {
   state.people = [];
   state.items = [];
   state.sadItems = [];
+  state.ideas = [];
   state.person = 'all';
   state.selectedTags.clear();
   state.currentPick = null;

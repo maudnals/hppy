@@ -23,6 +23,7 @@
 :root[data-theme="teal"]   { --bg: light-dark(#eaf4f5, #132c2f); }
 :root[data-theme="sage"]   { --bg: light-dark(#eef4ef, #1d3027); }
 :root[data-theme="clay"]   { --bg: light-dark(#f3efea, #2d2823); }
+:root[data-theme="ideas"]  { --bg: light-dark(#f3efea, #24201c); }
 
 [hidden] { display: none; }
 
@@ -215,6 +216,15 @@
     }
   }
 
+  .who-sep {
+    flex: 0 0 1px;
+    inline-size: 1px;
+    align-self: stretch;
+    margin-block: 0.35rem;
+    margin-inline: 0.15rem;
+    background: var(--border);
+  }
+
   .roulette {
     margin-block-end: 2rem;
   }
@@ -317,7 +327,16 @@
     letter-spacing: -0.015em;
     text-wrap: balance;
   }
-  .pick-meta { font-size: 0.82rem; color: var(--muted); }
+  .pick-meta {
+    font-size: 0.82rem;
+    color: var(--muted);
+
+    &:empty { display: none; }
+  }
+
+  .pick:has(.pick-meta:empty), .pick-back:has(.pick-meta:empty) {
+    grid-template-rows: auto 1fr;
+  }
 
   .filters {
     display: flex;

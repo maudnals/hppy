@@ -42,3 +42,10 @@
 - Hungry
 - Overtired
 - Too many transitions
+
+# Ideas
+- Perfection is the enemy of done
+- Notice three tiny good things before checking your phone
+- Drink a full glass of water before deciding you're in a bad mood
+- When stuck, shrink the next step until it takes two minutes
+

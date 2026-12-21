@@ -132,6 +132,29 @@ describe('parseMarkdown', () => {
       { person: 'Partner', text: 'Too many meetings' },
     ]);
   });
+
+  it('extracts ## Ideas (and # Ideas) separately from people and preserves # in quotes', () => {
+    const md = [
+      '## Me',
+      '### Happy',
+      '- Walk #outdoors',
+      '### Sad',
+      '- Tired',
+      '',
+      '## Ideas',
+      '- #1 rule: be gentle with yourself',
+      '- Drink water first',
+    ].join('\n');
+
+    const { people, items, sadItems, ideas } = parseMarkdown(md);
+    assert.deepEqual(people, ['Me']);
+    assert.equal(items.length, 1);
+    assert.equal(sadItems.length, 1);
+    assert.deepEqual(ideas, [
+      { text: '#1 rule: be gentle with yourself' },
+      { text: 'Drink water first' },
+    ]);
+  });
 });
 
 describe('filterItems & collectTags', () => {

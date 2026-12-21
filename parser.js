@@ -3,6 +3,7 @@ const H2_RE = /^##\s+(.+?)\s*#*$/;
 const H3_RE = /^###\s+(.+?)\s*#*$/;
 const MOOD_HAPPY_RE = /^happ(?:y|iness)(?:\s+makers)?$/i;
 const MOOD_SAD_RE = /^sad(?:ness)?(?:\s+makers)?$/i;
+const IDEAS_RE = /^ideas$/i;
 const BULLET_RE = /^\s*(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+\.\s+)(.+)$/;
 const TAG_RE = /(?:^|\s)#([\p{L}\p{N}][\p{L}\p{N}_-]*)/gu;
 
@@ -32,13 +33,20 @@ export function parseMarkdown(markdown = '') {
   const peopleSet = new Set();
   const items = [];
   const sadItems = [];
+  const ideas = [];
   let currentPerson = null;
   let currentMode = 'happy';
 
   for (const rawLine of lines) {
     const personMatch = rawLine.match(personRe);
     if (personMatch) {
-      currentPerson = personMatch[1].trim();
+      const heading = personMatch[1].trim();
+      if (IDEAS_RE.test(heading)) {
+        currentPerson = null;
+        currentMode = 'ideas';
+        continue;
+      }
+      currentPerson = heading;
       currentMode = 'happy';
       if (currentPerson && !peopleSet.has(currentPerson)) {
         peopleSet.add(currentPerson);
@@ -47,7 +55,7 @@ export function parseMarkdown(markdown = '') {
       continue;
     }
 
-    if (moodRe) {
+    if (moodRe && currentMode !== 'ideas') {
       const moodMatch = rawLine.match(moodRe);
       if (moodMatch) {
         const mood = moodOf(moodMatch[1].trim());
@@ -60,6 +68,12 @@ export function parseMarkdown(markdown = '') {
     if (!bulletMatch) continue;
 
     const rawBody = bulletMatch[1];
+    if (currentMode === 'ideas') {
+      const text = rawBody.trim();
+      if (text) ideas.push({ text });
+      continue;
+    }
+
     const tags = [];
     const tagSet = new Set();
 
@@ -90,7 +104,7 @@ export function parseMarkdown(markdown = '') {
     }
   }
 
-  return { people, items, sadItems };
+  return { people, items, sadItems, ideas };
 }
 
 export function filterItems(items, { person = 'all', tags = [] } = {}) {
