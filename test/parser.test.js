@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseMarkdown, filterItems, collectTags, pickRandom, tokenizeText } from '../parser.js';
+import { parseMarkdown, filterItems, collectTags, pickRandom, drawFromDeck, tokenizeText } from '../parser.js';
 
 describe('parseMarkdown', () => {
   it('parses ## headings as people and extracts inline #tags', () => {
@@ -204,6 +204,28 @@ describe('pickRandom', () => {
       assert.notEqual(next, prev);
       prev = next;
     }
+  });
+});
+
+describe('drawFromDeck', () => {
+  it('cycles through every item once without repeats before reshuffling', () => {
+    const items = Array.from({ length: 10 }, (_, i) => ({ text: `Item ${i}` }));
+    let queue = [];
+    let prev = null;
+    const firstPass = [];
+
+    for (let i = 0; i < items.length; i++) {
+      const res = drawFromDeck(items, queue, prev);
+      firstPass.push(res.item);
+      prev = res.item;
+      queue = res.queue;
+    }
+
+    assert.equal(new Set(firstPass).size, items.length);
+
+    // Next draw reshuffles without repeating the last drawn item
+    const nextRes = drawFromDeck(items, queue, prev);
+    assert.notEqual(nextRes.item, prev);
   });
 });
 

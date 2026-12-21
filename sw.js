@@ -1,4 +1,4 @@
-const CACHE = 'hppy-v38';
+const CACHE = 'hppy-v40';
 const ASSETS = [
   './',
   './index.html',

@@ -23,7 +23,7 @@
 :root[data-theme="teal"]   { --bg: light-dark(#eaf4f5, #132c2f); }
 :root[data-theme="sage"]   { --bg: light-dark(#eef4ef, #1d3027); }
 :root[data-theme="clay"]   { --bg: light-dark(#f3efea, #2d2823); }
-:root[data-theme="ideas"]  { --bg: light-dark(#f3efea, #24201c); }
+:root[data-theme="ideas"]  { --bg: light-dark(#f2ecfa, #281a3e); }
 
 [hidden] { display: none; }
 
@@ -33,6 +33,7 @@
     color: var(--ink);
     font: 1rem/1.5 system-ui, -apple-system, sans-serif;
     -webkit-text-size-adjust: 100%;
+    overscroll-behavior-y: contain;
     transition: background-color 220ms ease;
   }
 
@@ -46,6 +47,7 @@
     padding-inline: 1rem;
     padding-block-end: 3rem;
     overflow-x: clip;
+    overscroll-behavior-y: contain;
   }
 
   h1, p, ul { margin: 0; }
@@ -131,6 +133,19 @@
 }
 
 @layer components {
+  .pull-hint {
+    text-align: center;
+    font-size: 0.78rem;
+    color: var(--muted);
+    block-size: 0;
+    overflow: hidden;
+    opacity: 0;
+    transition: block-size 180ms ease, opacity 180ms ease;
+
+    &.pulling { transition: none; }
+    &.ready { color: var(--ink); font-weight: 550; }
+  }
+
   .actions { display: flex; gap: 0.15rem; }
 
   .icon-btn {
@@ -336,6 +351,12 @@
 
   .pick:has(.pick-meta:empty), .pick-back:has(.pick-meta:empty) {
     grid-template-rows: auto 1fr;
+  }
+
+  :root[data-theme="ideas"] :is(.pick, .pick-back) {
+    grid-template-rows: 1fr;
+
+    .pick-kicker { display: none; }
   }
 
   .filters {

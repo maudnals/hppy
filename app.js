@@ -1,4 +1,4 @@
-import { parseMarkdown, filterItems, collectTags, pickRandom, tokenizeText } from './parser.js';
+import { parseMarkdown, filterItems, collectTags, drawFromDeck, tokenizeText } from './parser.js';
 
 const DB_NAME = 'hppy-db';
 const STORE = 'state';
@@ -9,6 +9,7 @@ const els = {
   who: $('who'),
   reload: $('reload'),
   openSource: $('open-source'),
+  pullHint: $('pull-hint'),
   empty: $('empty'),
   app: $('app'),
   pickStack: $('pick-stack'),
@@ -47,6 +48,7 @@ const state = {
   selectedTags: new Set(),
   currentPick: null,
   nextPick: null,
+  deckQueues: new Map(),
   kickerIndex: 0,
 };
 
@@ -116,6 +118,7 @@ async function loadText(text, { filename = 'list.md', handle = null, persist = t
   }
   state.currentPick = null;
   state.nextPick = null;
+  state.deckQueues.clear();
   if (persist) {
     await dbSet({ text, filename, updatedAt: state.updatedAt, handle });
   }
@@ -185,7 +188,6 @@ const IDEAS_KEY = '__ideas__';
 const isIdeasView = () => state.person === IDEAS_KEY;
 
 const KICKERS = ['How about…', 'Little boost', 'Try this', 'Why not', 'Good one', 'Right now?'];
-const IDEA_KICKERS = ['✦ Idea', '✦ Thought', '✦ Reminder', '✦ Note', '✦ Keep in mind'];
 const TAG_EMOJI = [
   [['music', 'dance', 'song', 'album'], '🎶'],
   [['food', 'eat', 'bake', 'pastry', 'cook', 'recipe'], '🍜'],
@@ -242,13 +244,13 @@ function renderRichText(container, text, { interactive = true } = {}) {
 
 function fillCard(kickerEl, textEl, metaEl, item, kickerIdx, { interactive = true } = {}) {
   if (!item) {
-    kickerEl.textContent = isIdeasView() ? '✦ Ideas' : 'Random pick';
+    kickerEl.textContent = isIdeasView() ? '' : 'Random pick';
     textEl.textContent = 'No matching ideas';
     metaEl.textContent = '';
     return;
   }
   if (isIdeasView()) {
-    kickerEl.textContent = IDEA_KICKERS[kickerIdx % IDEA_KICKERS.length];
+    kickerEl.textContent = '';
     renderRichText(textEl, item.text, { interactive });
     metaEl.textContent = '';
     return;
@@ -261,6 +263,17 @@ function fillCard(kickerEl, textEl, metaEl, item, kickerIdx, { interactive = tru
 function currentPool() {
   if (isIdeasView()) return state.ideas;
   return filterItems(state.items, { person: state.person, tags: state.selectedTags });
+}
+
+function poolKey() {
+  return `${state.person}|${[...state.selectedTags].toSorted().join(',')}`;
+}
+
+function drawNextFromPool(pool, avoid = null) {
+  const key = poolKey();
+  const res = drawFromDeck(pool, state.deckQueues.get(key) || [], avoid);
+  state.deckQueues.set(key, res.queue);
+  return res.item;
 }
 
 const isDeckDisabled = () => els.spin.getAttribute('aria-disabled') === 'true';
@@ -280,9 +293,9 @@ function dealNext(direction = flickDir) {
     state.currentPick =
       state.nextPick && filtered.includes(state.nextPick)
         ? state.nextPick
-        : pickRandom(filtered, state.currentPick);
-    state.kickerIndex = (state.kickerIndex + 1) % (isIdeasView() ? IDEA_KICKERS.length : KICKERS.length);
-    state.nextPick = pickRandom(filtered, state.currentPick);
+        : drawNextFromPool(filtered, state.currentPick);
+    state.kickerIndex = (state.kickerIndex + 1) % KICKERS.length;
+    state.nextPick = drawNextFromPool(filtered, state.currentPick);
 
     els.spin.classList.add('snap');
     els.spin.style.transform = '';
@@ -482,12 +495,12 @@ function render() {
   els.deckHint.hidden = !canSpin;
 
   if (!state.currentPick || !filtered.includes(state.currentPick)) {
-    state.currentPick = pickRandom(filtered, null);
+    state.currentPick = drawNextFromPool(filtered, null);
   }
   if (!canSpin) {
     state.nextPick = null;
   } else if (!state.nextPick || !filtered.includes(state.nextPick) || state.nextPick === state.currentPick) {
-    state.nextPick = pickRandom(filtered, state.currentPick);
+    state.nextPick = drawNextFromPool(filtered, state.currentPick);
   }
   renderDeck();
 
@@ -623,6 +636,7 @@ els.clearData.addEventListener('click', async () => {
   state.selectedTags.clear();
   state.currentPick = null;
   state.nextPick = null;
+  state.deckQueues.clear();
   els.reload.dataset.needsPermission = 'false';
   render();
   els.dialog.close();
@@ -643,6 +657,63 @@ document.addEventListener('keydown', (e) => {
   if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
   if (!isDeckDisabled() && !els.app.hidden) dealNext();
 });
+
+// Pull-to-refresh deals a fresh card
+let pull = null;
+const PULL_THRESHOLD = 56;
+
+document.addEventListener('touchstart', (e) => {
+  if (e.touches.length !== 1 || window.scrollY > 0 || els.spin.scrollTop > 0 || els.dialog.open || els.app.hidden || isDeckDisabled()) return;
+  if (e.target.closest('.controls')) return;
+  const t = e.touches[0];
+  pull = { x0: t.clientX, y0: t.clientY, dy: 0, active: false, armed: false };
+}, { passive: true });
+
+document.addEventListener('touchmove', (e) => {
+  if (!pull || e.touches.length !== 1) return;
+  if (drag?.locked || window.scrollY > 0) {
+    pull = null;
+    return;
+  }
+  const t = e.touches[0];
+  const dx = t.clientX - pull.x0;
+  const dy = t.clientY - pull.y0;
+  if (!pull.active) {
+    if (dy < 10) return;
+    if (Math.abs(dx) >= dy) {
+      pull = null;
+      return;
+    }
+    pull.active = true;
+    els.pullHint.classList.add('pulling');
+  }
+  pull.dy = Math.max(0, dy);
+  const offset = Math.min(48, pull.dy * 0.42);
+  const ready = pull.dy >= PULL_THRESHOLD;
+  if (ready && !pull.armed) {
+    pull.armed = true;
+    navigator.vibrate?.(10);
+  } else if (!ready) {
+    pull.armed = false;
+  }
+  els.pullHint.textContent = ready ? '↻ Release for a new card' : '↓ Pull for a new card';
+  els.pullHint.classList.toggle('ready', ready);
+  els.pullHint.style.blockSize = `${offset}px`;
+  els.pullHint.style.opacity = String(Math.min(1, offset / 32));
+}, { passive: true });
+
+const endPull = () => {
+  if (!pull) return;
+  const shouldDeal = pull.active && pull.dy >= PULL_THRESHOLD;
+  pull = null;
+  els.pullHint.classList.remove('pulling', 'ready');
+  els.pullHint.style.blockSize = '';
+  els.pullHint.style.opacity = '';
+  if (shouldDeal) dealNext();
+};
+
+document.addEventListener('touchend', endPull, { passive: true });
+document.addEventListener('touchcancel', endPull, { passive: true });
 
 // Auto-refresh linked file when returning to app
 document.addEventListener('visibilitychange', () => {

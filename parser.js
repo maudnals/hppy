@@ -124,14 +124,46 @@ export function collectTags(items, person = 'all') {
   return [...tags].toSorted((a, b) => a.localeCompare(b));
 }
 
+function randomInt(max) {
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  return buf[0] % max;
+}
+
+export function shuffle(items) {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
 export function pickRandom(items, previous = null) {
   if (!items.length) return null;
   if (items.length === 1) return items[0];
   const pool = previous ? items.filter((item) => item !== previous) : items;
   const candidates = pool.length ? pool : items;
-  const buf = new Uint32Array(1);
-  crypto.getRandomValues(buf);
-  return candidates[buf[0] % candidates.length];
+  return candidates[randomInt(candidates.length)];
+}
+
+export function drawFromDeck(items, queue, avoid = null) {
+  if (!items.length) return { item: null, queue: [] };
+  if (items.length === 1) return { item: items[0], queue: [] };
+
+  const itemSet = new Set(items);
+  let nextQueue = queue.filter((entry) => itemSet.has(entry) && entry !== avoid);
+
+  if (!nextQueue.length) {
+    nextQueue = shuffle(items);
+    if (avoid && nextQueue[0] === avoid) {
+      const swapIdx = 1 + randomInt(nextQueue.length - 1);
+      [nextQueue[0], nextQueue[swapIdx]] = [nextQueue[swapIdx], nextQueue[0]];
+    }
+  }
+
+  const [item, ...rest] = nextQueue;
+  return { item, queue: rest };
 }
 
 const LINK_RE = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()]+)/g;
