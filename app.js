@@ -22,6 +22,7 @@ const els = {
   pickMeta: $('pick-meta'),
   spin: $('spin'),
   tags: $('tags'),
+  clearTags: $('clear-tags'),
   list: $('list'),
   sad: $('sad'),
   fileInput: $('file-input'),
@@ -390,15 +391,21 @@ function render() {
 
   if (!hasItems) return;
 
-  // Populate top-level person dropdown
-  const options = [['all', 'All'], ...state.people.map((p) => [p, p])].map(([val, label]) => {
-    const opt = document.createElement('option');
-    opt.value = val;
-    opt.textContent = label;
-    opt.selected = val === state.person;
-    return opt;
+  // Populate 1-tap person segmented bar
+  const personButtons = [['all', 'All'], ...state.people.map((p) => [p, p])].map(([val, label]) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'who-btn';
+    btn.textContent = label;
+    btn.setAttribute('aria-pressed', String(val === state.person));
+    btn.addEventListener('click', () => {
+      if (state.person === val) return;
+      state.person = val;
+      render();
+    });
+    return btn;
   });
-  els.who.replaceChildren(...options);
+  els.who.replaceChildren(...personButtons);
 
   // Scope available tags to currently selected person
   const availableTags = collectTags(state.items, state.person);
@@ -415,18 +422,11 @@ function render() {
     btn.addEventListener('click', () => toggleTag(tag));
     return btn;
   });
-  if (state.selectedTags.size > 0) {
-    const clearBtn = document.createElement('button');
-    clearBtn.type = 'button';
-    clearBtn.className = 'link-btn';
-    clearBtn.textContent = 'Clear';
-    clearBtn.addEventListener('click', () => {
-      state.selectedTags.clear();
-      render();
-    });
-    tagButtons.push(clearBtn);
-  }
   els.tags.replaceChildren(...tagButtons);
+  els.clearTags.hidden = state.selectedTags.size === 0;
+  if (state.selectedTags.size > 0) {
+    els.clearTags.textContent = state.selectedTags.size > 1 ? `× Clear (${state.selectedTags.size})` : '× Clear';
+  }
 
   // Filter items and update roulette & list
   const filtered = filterItems(state.items, { person: state.person, tags: state.selectedTags });
@@ -453,25 +453,11 @@ function render() {
     renderRichText(textSpan, item.text, { interactive: true });
     li.append(textSpan);
 
-    const showPerson = state.person === 'all' && state.people.length > 1;
-    if (showPerson || item.tags.length) {
-      const meta = document.createElement('span');
-      meta.className = 'item-meta';
-      if (showPerson) {
-        const whoSpan = document.createElement('span');
-        whoSpan.textContent = item.person;
-        meta.append(whoSpan);
-      }
-      for (const tag of item.tags) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'item-tag';
-        btn.textContent = `#${tag}`;
-        btn.setAttribute('aria-pressed', String(state.selectedTags.has(tag)));
-        btn.addEventListener('click', () => toggleTag(tag));
-        meta.append(btn);
-      }
-      li.append(meta);
+    if (state.person === 'all' && state.people.length > 1) {
+      const whoSpan = document.createElement('span');
+      whoSpan.className = 'item-who';
+      whoSpan.textContent = item.person;
+      li.append(whoSpan);
     }
     return li;
   });
@@ -486,8 +472,8 @@ $('home').addEventListener('click', () => {
   render();
 });
 
-els.who.addEventListener('change', () => {
-  state.person = els.who.value;
+els.clearTags.addEventListener('click', () => {
+  state.selectedTags.clear();
   render();
 });
 
@@ -528,8 +514,8 @@ els.spin.addEventListener('pointermove', (e) => {
   els.spin.style.transform = `translateX(${dx}px) rotate(${dx * 0.035}deg)`;
   els.spin.style.opacity = String(1 - progress * 0.35);
   els.pickBack.style.transform =
-    `translateY(${(1 - progress) * 5}px) scale(${0.965 + progress * 0.035}) rotate(${(1 - progress) * -1.1}deg)`;
-  els.pickBack.style.opacity = String(0.65 + progress * 0.35);
+    `translateY(${(1 - progress) * 7}px) scale(${0.962 + progress * 0.038}) rotate(${(1 - progress) * -1.25}deg)`;
+  els.pickBack.style.opacity = String(0.68 + progress * 0.32);
 });
 
 const endDrag = (e) => {

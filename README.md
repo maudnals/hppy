@@ -9,8 +9,8 @@ A minimalistic, completely private, offline-first **happiness makers roulette** 
 
 ## Features
 
-- **Dynamic person dropdown**: Built automatically from the headings in your Markdown file (plus **All**). Clicking **`hppy`** in the top-left resets all tag filters and returns to **All**.
-- **OR tag filters**: Single-row horizontally scrollable `#tag` strip scoped to the selected person, matching any selected tag (with an inline **Clear** link when active). Clicking any `#tag` in the list also toggles it.
+- **1-tap person switcher & mobile thumb dock**: Segmented pill bar built dynamically from your Markdown headings (plus **All**). On mobile (`≤ 40rem`), both the `#tag` filters and person pills anchor to a translucent bottom dock for easy thumb access. Clicking **`hppy`** resets all filters and returns to **All**.
+- **OR tag filters with pinned reset**: Single-row horizontally scrollable `#tag` strip scoped to the selected person, matching any selected tag, with a pinned **`× Clear`** button right beside the strip whenever filters are active (so you never have to scroll to reset). List rows stay clutter-free without inline tag badges.
 - **Swipeable & tappable 3-card deck**:
   - Always displays a random matching idea by default (with fixed deck height so spinning never shifts the page).
   - Pre-picks the real next card underneath a subtly fanned 3-card stack—swipe left/right, tap the card, or press `Space` / `Enter` / `r` to flick it away (with light haptic feedback on Pixel and full `prefers-reduced-motion` support).
