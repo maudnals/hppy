@@ -133,7 +133,7 @@ describe('parseMarkdown', () => {
     ]);
   });
 
-  it('extracts ## Ideas (and # Ideas) separately from people and preserves # in quotes', () => {
+  it('extracts ## Ideas (and # Ideas) separately from people with optional #tags', () => {
     const md = [
       '## Me',
       '### Happy',
@@ -142,7 +142,7 @@ describe('parseMarkdown', () => {
       '- Tired',
       '',
       '## Ideas',
-      '- #1 rule: be gentle with yourself',
+      '- Be gentle with yourself #mindset #quote',
       '- Drink water first',
     ].join('\n');
 
@@ -151,9 +151,11 @@ describe('parseMarkdown', () => {
     assert.equal(items.length, 1);
     assert.equal(sadItems.length, 1);
     assert.deepEqual(ideas, [
-      { text: '#1 rule: be gentle with yourself' },
-      { text: 'Drink water first' },
+      { text: 'Be gentle with yourself', tags: ['mindset', 'quote'] },
+      { text: 'Drink water first', tags: [] },
     ]);
+    assert.deepEqual(collectTags(ideas, 'all'), ['mindset', 'quote']);
+    assert.equal(filterItems(ideas, { person: 'all', tags: ['quote'] }).length, 1);
   });
 });
 

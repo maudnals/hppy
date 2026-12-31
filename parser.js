@@ -68,12 +68,6 @@ export function parseMarkdown(markdown = '') {
     if (!bulletMatch) continue;
 
     const rawBody = bulletMatch[1];
-    if (currentMode === 'ideas') {
-      const text = rawBody.trim();
-      if (text) ideas.push({ text });
-      continue;
-    }
-
     const tags = [];
     const tagSet = new Set();
 
@@ -90,6 +84,11 @@ export function parseMarkdown(markdown = '') {
       .trim();
 
     if (!text) continue;
+
+    if (currentMode === 'ideas') {
+      ideas.push({ text, tags });
+      continue;
+    }
 
     const person = currentPerson || 'General';
     if (!peopleSet.has(person)) {

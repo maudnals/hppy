@@ -261,7 +261,7 @@ function fillCard(kickerEl, textEl, metaEl, item, kickerIdx, { interactive = tru
 }
 
 function currentPool() {
-  if (isIdeasView()) return state.ideas;
+  if (isIdeasView()) return filterItems(state.ideas, { person: 'all', tags: state.selectedTags });
   return filterItems(state.items, { person: state.person, tags: state.selectedTags });
 }
 
@@ -463,8 +463,10 @@ function render() {
   }
   els.who.replaceChildren(...whoNodes);
 
-  // Scope available tags to currently selected person (hidden on Ideas)
-  const availableTags = isIdeasView() ? [] : collectTags(state.items, state.person);
+  // Scope available tags to currently selected view
+  const availableTags = isIdeasView()
+    ? collectTags(state.ideas, 'all')
+    : collectTags(state.items, state.person);
   for (const tag of [...state.selectedTags]) {
     if (!availableTags.includes(tag)) state.selectedTags.delete(tag);
   }
