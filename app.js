@@ -4,7 +4,7 @@ import {
   filterItems,
   collectTags,
   drawFromDeck,
-  tokenizeText,
+  tokenizeInline,
 } from './parser.js';
 
 const DB_NAME = 'hppy-db';
@@ -287,25 +287,38 @@ function kickerText(item, idx) {
   return icon ? `${icon} ${label}` : label;
 }
 
-function renderRichText(container, text, { interactive = true } = {}) {
-  const nodes = tokenizeText(text).map((tok) => {
+function buildInlineNodes(tokens, { interactive = true } = {}) {
+  return tokens.map((tok) => {
     if (tok.type === 'text') return document.createTextNode(tok.value);
-    const el = document.createElement(interactive ? 'a' : 'span');
-    el.className = 'item-link';
-    el.textContent = tok.label;
-    if (interactive) {
-      el.href = tok.href;
-      el.target = '_blank';
-      el.rel = 'noopener noreferrer';
+    if (tok.type === 'code') {
+      const code = document.createElement('code');
+      code.textContent = tok.value;
+      return code;
     }
-    const arrow = document.createElement('span');
-    arrow.className = 'link-arrow';
-    arrow.setAttribute('aria-hidden', 'true');
-    arrow.textContent = '↗';
-    el.append(arrow);
+    if (tok.type === 'link') {
+      const el = document.createElement(interactive ? 'a' : 'span');
+      el.className = 'item-link';
+      el.append(...buildInlineNodes(tokenizeInline(tok.label), { interactive: false }));
+      if (interactive) {
+        el.href = tok.href;
+        el.target = '_blank';
+        el.rel = 'noopener noreferrer';
+      }
+      const arrow = document.createElement('span');
+      arrow.className = 'link-arrow';
+      arrow.setAttribute('aria-hidden', 'true');
+      arrow.textContent = '↗';
+      el.append(arrow);
+      return el;
+    }
+    const el = document.createElement(tok.type);
+    el.append(...buildInlineNodes(tok.children, { interactive }));
     return el;
   });
-  container.replaceChildren(...nodes);
+}
+
+function renderRichText(container, text, { interactive = true } = {}) {
+  container.replaceChildren(...buildInlineNodes(tokenizeInline(text), { interactive }));
 }
 
 function fillCard(kickerEl, textEl, metaEl, item, kickerIdx, { interactive = true } = {}) {
@@ -437,23 +450,25 @@ function renderValues() {
 
     if (section.title) {
       const h2 = document.createElement('h2');
-      h2.textContent = section.title;
+      renderRichText(h2, section.title, { interactive: false });
       article.append(h2);
     }
 
     for (const block of section.blocks) {
-      if (block.type === 'p') {
-        const p = document.createElement('p');
-        renderRichText(p, block.text, { interactive: true });
-        article.append(p);
-      } else if (block.type === 'ul') {
-        const ul = document.createElement('ul');
+      if (block.type === 'p' || block.type === 'h3' || block.type === 'blockquote') {
+        const el = document.createElement(block.type);
+        renderRichText(el, block.text, { interactive: true });
+        article.append(el);
+      } else if (block.type === 'ul' || block.type === 'ol') {
+        const list = document.createElement(block.type);
         for (const entry of block.items) {
           const li = document.createElement('li');
           renderRichText(li, entry, { interactive: true });
-          ul.append(li);
+          list.append(li);
         }
-        article.append(ul);
+        article.append(list);
+      } else if (block.type === 'hr') {
+        article.append(document.createElement('hr'));
       }
     }
     return article;

@@ -213,6 +213,66 @@ export function tokenizeText(text = '') {
   return tokens;
 }
 
+const INLINE_RE =
+  /`([^`\n]+)`|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()]+)|\*\*\*([^*\n]+)\*\*\*|\*\*([^*\n]+)\*\*|(?<!\w)__([^_\n]+)__(?!\w)|~~([^~\n]+)~~|\*([^*\n]+)\*|(?<!\w)_([^_\n]+)_(?!\w)/g;
+
+export function tokenizeInline(text = '') {
+  const tokens = [];
+  let lastIndex = 0;
+
+  for (const match of text.matchAll(INLINE_RE)) {
+    const [full, code, mdLabel, mdHref, bareRaw, boldItalic, boldStar, boldUnder, strike, emStar, emUnder] = match;
+    const start = match.index;
+    let end = start + full.length;
+
+    if (bareRaw) {
+      const trimmed = bareRaw.replace(/[.,;:!?]+$/, '');
+      const parsed = safeUrl(trimmed);
+      if (!parsed) continue;
+      end = start + trimmed.length;
+      if (start > lastIndex) tokens.push({ type: 'text', value: text.slice(lastIndex, start) });
+      tokens.push({ type: 'link', label: parsed.hostname.replace(/^www\./, ''), href: parsed.href });
+      lastIndex = end;
+      continue;
+    }
+
+    if (mdHref) {
+      const parsed = safeUrl(mdHref);
+      if (!parsed) continue;
+      if (start > lastIndex) tokens.push({ type: 'text', value: text.slice(lastIndex, start) });
+      tokens.push({ type: 'link', label: mdLabel.trim(), href: parsed.href });
+      lastIndex = end;
+      continue;
+    }
+
+    if (start > lastIndex) tokens.push({ type: 'text', value: text.slice(lastIndex, start) });
+
+    if (code !== undefined) {
+      tokens.push({ type: 'code', value: code });
+    } else if (boldItalic !== undefined) {
+      tokens.push({ type: 'strong', children: [{ type: 'em', children: tokenizeInline(boldItalic) }] });
+    } else if (boldStar !== undefined || boldUnder !== undefined) {
+      tokens.push({ type: 'strong', children: tokenizeInline(boldStar ?? boldUnder) });
+    } else if (strike !== undefined) {
+      tokens.push({ type: 's', children: tokenizeInline(strike) });
+    } else if (emStar !== undefined || emUnder !== undefined) {
+      tokens.push({ type: 'em', children: tokenizeInline(emStar ?? emUnder) });
+    }
+    lastIndex = end;
+  }
+
+  if (lastIndex < text.length) {
+    tokens.push({ type: 'text', value: text.slice(lastIndex) });
+  }
+  return tokens;
+}
+
+const UNORDERED_RE = /^\s*[-*+]\s+(?:\[[ xX]\]\s+)?(.+)$/;
+const ORDERED_RE = /^\s*\d+\.\s+(.+)$/;
+const QUOTE_RE = /^\s*>\s?(.*)$/;
+const HR_RE = /^\s*(?:[-*_]\s*){3,}$/;
+const SUBHEAD_RE = /^#{3,6}\s+(.+?)\s*#*$/;
+
 export function parseValuesMarkdown(markdown = '') {
   const lines = markdown.split(/\r?\n/);
   const hasH2 = lines.some((l) => H2_RE.test(l));
@@ -221,26 +281,43 @@ export function parseValuesMarkdown(markdown = '') {
   const sections = [];
   let current = null;
   let paraLines = [];
+  let quoteLines = [];
+  let listType = null;
   let listItems = [];
 
-  const flushPara = () => {
-    if (!paraLines.length) return;
+  const ensureSection = () => {
     if (!current) {
       current = { title: '', blocks: [] };
       sections.push(current);
     }
+  };
+
+  const flushPara = () => {
+    if (!paraLines.length) return;
+    ensureSection();
     current.blocks.push({ type: 'p', text: paraLines.join(' ') });
     paraLines = [];
   };
 
+  const flushQuote = () => {
+    if (!quoteLines.length) return;
+    ensureSection();
+    current.blocks.push({ type: 'blockquote', text: quoteLines.join(' ') });
+    quoteLines = [];
+  };
+
   const flushList = () => {
     if (!listItems.length) return;
-    if (!current) {
-      current = { title: '', blocks: [] };
-      sections.push(current);
-    }
-    current.blocks.push({ type: 'ul', items: listItems });
+    ensureSection();
+    current.blocks.push({ type: listType, items: listItems });
+    listType = null;
     listItems = [];
+  };
+
+  const flushAll = () => {
+    flushPara();
+    flushQuote();
+    flushList();
   };
 
   for (const rawLine of lines) {
@@ -250,32 +327,66 @@ export function parseValuesMarkdown(markdown = '') {
 
     const titleMatch = rawLine.match(titleRe);
     if (titleMatch) {
-      flushPara();
-      flushList();
+      flushAll();
       current = { title: titleMatch[1].trim(), blocks: [] };
       sections.push(current);
       continue;
     }
 
     if (!trimmed) {
+      flushAll();
+      continue;
+    }
+
+    const subMatch = rawLine.match(SUBHEAD_RE);
+    if (subMatch) {
+      flushAll();
+      ensureSection();
+      current.blocks.push({ type: 'h3', text: subMatch[1].trim() });
+      continue;
+    }
+
+    if (HR_RE.test(rawLine)) {
+      flushAll();
+      ensureSection();
+      current.blocks.push({ type: 'hr' });
+      continue;
+    }
+
+    const quoteMatch = rawLine.match(QUOTE_RE);
+    if (quoteMatch) {
       flushPara();
       flushList();
+      if (quoteMatch[1].trim()) quoteLines.push(quoteMatch[1].trim());
       continue;
     }
 
-    const bulletMatch = rawLine.match(BULLET_RE);
-    if (bulletMatch) {
+    const ulMatch = rawLine.match(UNORDERED_RE);
+    if (ulMatch) {
       flushPara();
-      listItems.push(bulletMatch[1].trim());
+      flushQuote();
+      if (listType && listType !== 'ul') flushList();
+      listType = 'ul';
+      listItems.push(ulMatch[1].trim());
       continue;
     }
 
+    const olMatch = rawLine.match(ORDERED_RE);
+    if (olMatch) {
+      flushPara();
+      flushQuote();
+      if (listType && listType !== 'ol') flushList();
+      listType = 'ol';
+      listItems.push(olMatch[1].trim());
+      continue;
+    }
+
+    flushQuote();
     flushList();
     paraLines.push(trimmed);
   }
 
-  flushPara();
-  flushList();
+  flushAll();
 
   return sections.filter((s) => s.title || s.blocks.length);
 }

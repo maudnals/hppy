@@ -8,6 +8,7 @@ import {
   pickRandom,
   drawFromDeck,
   tokenizeText,
+  tokenizeInline,
 } from '../parser.js';
 
 describe('parseMarkdown', () => {
@@ -298,5 +299,63 @@ describe('parseValuesMarkdown', () => {
       { title: 'Kindness', blocks: [{ type: 'p', text: 'Be gentle.' }] },
       { title: 'Courage', blocks: [{ type: 'p', text: 'Speak honestly.' }] },
     ]);
+  });
+
+  it('parses subheadings, blockquotes, ordered lists, and horizontal rules', () => {
+    const md = [
+      '## Growth',
+      '### Practice',
+      '> Stay curious.',
+      '1. First step',
+      '2. Second step',
+      '---',
+      'Keep going.',
+    ].join('\n');
+
+    assert.deepEqual(parseValuesMarkdown(md), [
+      {
+        title: 'Growth',
+        blocks: [
+          { type: 'h3', text: 'Practice' },
+          { type: 'blockquote', text: 'Stay curious.' },
+          { type: 'ol', items: ['First step', 'Second step'] },
+          { type: 'hr' },
+          { type: 'p', text: 'Keep going.' },
+        ],
+      },
+    ]);
+  });
+});
+
+describe('tokenizeInline', () => {
+  it('parses bold, italic, bold-italic, strikethrough, code, and links safely', () => {
+    assert.deepEqual(
+      tokenizeInline('Be **bold**, *calm*, ***both***, ~~rushed~~, `present`, and visit https://example.com/a_b_c.'),
+      [
+        { type: 'text', value: 'Be ' },
+        { type: 'strong', children: [{ type: 'text', value: 'bold' }] },
+        { type: 'text', value: ', ' },
+        { type: 'em', children: [{ type: 'text', value: 'calm' }] },
+        { type: 'text', value: ', ' },
+        { type: 'strong', children: [{ type: 'em', children: [{ type: 'text', value: 'both' }] }] },
+        { type: 'text', value: ', ' },
+        { type: 's', children: [{ type: 'text', value: 'rushed' }] },
+        { type: 'text', value: ', ' },
+        { type: 'code', value: 'present' },
+        { type: 'text', value: ', and visit ' },
+        { type: 'link', label: 'example.com', href: 'https://example.com/a_b_c' },
+        { type: 'text', value: '.' },
+      ],
+    );
+  });
+
+  it('does not italicize underscores inside words', () => {
+    assert.deepEqual(
+      tokenizeInline('keep_this_plain and _italic_'),
+      [
+        { type: 'text', value: 'keep_this_plain and ' },
+        { type: 'em', children: [{ type: 'text', value: 'italic' }] },
+      ],
+    );
   });
 });

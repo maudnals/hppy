@@ -38,7 +38,7 @@
     transition: background-color 220ms ease;
   }
 
-  body, header, main, nav, section, article, search, dialog, div, ul, li, p, h1, h2, button, select, a, output {
+  body, header, main, nav, section, article, search, dialog, div, ul, ol, li, p, h1, h2, h3, blockquote, button, select, a, output {
     box-sizing: border-box;
   }
 
@@ -51,7 +51,7 @@
     overscroll-behavior-y: contain;
   }
 
-  h1, h2, p, ul { margin: 0; }
+  h1, h2, h3, p, ul, ol, blockquote { margin: 0; }
   ul { padding: 0; list-style: none; }
 
   code {
@@ -491,6 +491,13 @@
       letter-spacing: -0.015em;
     }
 
+    h3 {
+      font-size: 0.96rem;
+      font-weight: 600;
+      color: var(--ink);
+      margin-block-start: 0.25rem;
+    }
+
     p, li {
       font-size: 0.95rem;
       line-height: 1.6;
@@ -498,11 +505,31 @@
       text-wrap: pretty;
     }
 
-    ul {
+    strong { color: var(--ink); font-weight: 650; }
+    em { font-style: italic; }
+
+    blockquote {
+      padding-inline-start: 0.85rem;
+      border-inline-start: 2px solid var(--border);
+      font-size: 0.93rem;
+      line-height: 1.55;
+      font-style: italic;
+      color: var(--muted);
+    }
+
+    ul, ol {
       display: grid;
       gap: 0.35rem;
-      padding-inline-start: 1.15rem;
-      list-style: disc;
+      padding-inline-start: 1.2rem;
+    }
+
+    ul { list-style: disc; }
+    ol { list-style: decimal; }
+
+    hr {
+      border: 0;
+      border-block-start: 1px solid var(--border);
+      margin-block: 0.2rem;
     }
   }
 
