@@ -1,6 +1,14 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseMarkdown, filterItems, collectTags, pickRandom, drawFromDeck, tokenizeText } from '../parser.js';
+import {
+  parseMarkdown,
+  parseValuesMarkdown,
+  filterItems,
+  collectTags,
+  pickRandom,
+  drawFromDeck,
+  tokenizeText,
+} from '../parser.js';
 
 describe('parseMarkdown', () => {
   it('parses ## headings as people and extracts inline #tags', () => {
@@ -250,5 +258,45 @@ describe('tokenizeText', () => {
       tokenizeText('Bad [click](javascript:alert(1)) text'),
       [{ type: 'text', value: 'Bad [click](javascript:alert(1)) text' }],
     );
+  });
+});
+
+describe('parseValuesMarkdown', () => {
+  it('parses ## Value headings with paragraphs and bullet lists (ignoring # doc title)', () => {
+    const md = [
+      '# Personal Values',
+      '',
+      '## Curiosity',
+      'Stay open and ask honest questions.',
+      'Keep learning every day.',
+      '',
+      '- Try new things',
+      '- Follow wonder',
+      '',
+      '## Presence',
+      'Be where my feet are.',
+    ].join('\n');
+
+    assert.deepEqual(parseValuesMarkdown(md), [
+      {
+        title: 'Curiosity',
+        blocks: [
+          { type: 'p', text: 'Stay open and ask honest questions. Keep learning every day.' },
+          { type: 'ul', items: ['Try new things', 'Follow wonder'] },
+        ],
+      },
+      {
+        title: 'Presence',
+        blocks: [{ type: 'p', text: 'Be where my feet are.' }],
+      },
+    ]);
+  });
+
+  it('falls back to top-level # headings when no ## headings exist', () => {
+    const md = '# Kindness\nBe gentle.\n\n# Courage\nSpeak honestly.';
+    assert.deepEqual(parseValuesMarkdown(md), [
+      { title: 'Kindness', blocks: [{ type: 'p', text: 'Be gentle.' }] },
+      { title: 'Courage', blocks: [{ type: 'p', text: 'Speak honestly.' }] },
+    ]);
   });
 });

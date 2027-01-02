@@ -66,7 +66,7 @@
         </search>
       </nav>
 
-      <section class="roulette" aria-label="Random pick">
+      <section id="roulette" class="roulette" aria-label="Random pick">
         <div class="deck">
           <div id="pick-stack" class="pick-stack" aria-hidden="true"></div>
           <div id="pick-back" class="pick-back" aria-hidden="true">
@@ -90,13 +90,24 @@
 
       <ul id="list" class="list"></ul>
       <aside id="sad" class="sad" aria-label="Sadness makers" hidden></aside>
+
+      <section id="values-view" class="values-view" aria-label="Personal values" hidden>
+        <div id="values-empty" class="empty" hidden>
+          <p class="muted">Load a Markdown file with your personal values (<code>## Value</code> + short text). Everything stays on this device.</p>
+          <div class="empty-actions">
+            <button id="choose-values-empty" type="button" class="primary">Choose values .md</button>
+            <button id="sample-values-empty" type="button">Try sample values</button>
+          </div>
+        </div>
+        <div id="values-grid" class="values-grid"></div>
+      </section>
     </div>
   </main>
 
   <input id="file-input" type="file" accept=".md,.txt,text/markdown,text/plain" hidden>
 
   <dialog id="source-dialog" closedby="any" aria-labelledby="source-title">
-    <h1 id="source-title">Source file</h1>
+    <h1 id="source-title">Source files</h1>
     <p id="source-status" class="muted"></p>
     <div class="dialog-actions">
       <button id="choose-dialog" type="button" class="primary" autofocus>Choose .md file</button>
@@ -105,11 +116,21 @@
       <button id="sample-dialog" type="button">Load sample list</button>
       <button id="clear-data" type="button" class="danger" hidden>Clear local data</button>
     </div>
+    <div class="dialog-section">
+      <h2>Values file</h2>
+      <p id="values-status" class="muted"></p>
+      <div class="dialog-actions">
+        <button id="choose-values-dialog" type="button">Choose values .md</button>
+        <a href="./sample-values.md" download="values.md" class="btn-link">Download sample values .md</a>
+        <button id="clear-values" type="button" class="danger" hidden>Clear values</button>
+      </div>
+    </div>
     <details class="help">
       <summary>Format &amp; sync tips</summary>
-      <p>Use <code># Person</code> with <code>## happy</code> and optional <code>## sad</code> sections (or flat <code>## Person</code> headings), and bullet lines with inline <code>#tags</code>.</p>
-      <p>Swipe or tap the card to deal another pick; click <strong>hppy</strong> to clear filters and return to All.</p>
-      <p>On desktop Chrome/Edge and Pixel Chrome, reloading reads your linked file directly. On Pixel, you can also tap <strong>Share → hppy</strong> from a file or note app.</p>
+      <p>Use <code># Person</code> with <code>## happy</code> and optional <code>## sad</code> sections (or <code>## Person</code> with <code>### happy</code>/<code>### sad</code>), and bullet lines with inline <code>#tags</code>.</p>
+      <p>For <strong>Values</strong>, provide a Markdown file with titled sections (<code>## Value</code> or <code># Value</code>) and paragraphs or bullets underneath.</p>
+      <p>Swipe, tap, or pull down to deal another pick; click <strong>hppy</strong> to reset filters and return to your first tab.</p>
+      <p>On Pixel, tap <strong>Share → hppy</strong> from a file or note app (notes with “values” in the title update the Values tab).</p>
     </details>
     <form method="dialog" class="dialog-footer">
       <button value="close">Close</button>

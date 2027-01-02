@@ -1,8 +1,16 @@
-import { parseMarkdown, filterItems, collectTags, drawFromDeck, tokenizeText } from './parser.js';
+import {
+  parseMarkdown,
+  parseValuesMarkdown,
+  filterItems,
+  collectTags,
+  drawFromDeck,
+  tokenizeText,
+} from './parser.js';
 
 const DB_NAME = 'hppy-db';
 const STORE = 'state';
 const KEY = 'current';
+const VALUES_KEY_DB = 'values';
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -22,16 +30,22 @@ const els = {
   pickText: $('pick-text'),
   pickMeta: $('pick-meta'),
   spin: $('spin'),
+  roulette: $('roulette'),
   filters: $('filters'),
   tags: $('tags'),
   clearTags: $('clear-tags'),
   list: $('list'),
   sad: $('sad'),
+  valuesView: $('values-view'),
+  valuesEmpty: $('values-empty'),
+  valuesGrid: $('values-grid'),
   fileInput: $('file-input'),
   dialog: $('source-dialog'),
   sourceStatus: $('source-status'),
+  valuesStatus: $('values-status'),
   reloadDialog: $('reload-dialog'),
   clearData: $('clear-data'),
+  clearValues: $('clear-values'),
   toast: $('toast'),
 };
 
@@ -44,13 +58,20 @@ const state = {
   items: [],
   sadItems: [],
   ideas: [],
-  person: 'all',
+  valuesText: '',
+  valuesFilename: '',
+  valuesUpdatedAt: null,
+  valuesHandle: null,
+  values: [],
+  person: '',
   selectedTags: new Set(),
   currentPick: null,
   nextPick: null,
   deckQueues: new Map(),
   kickerIndex: 0,
 };
+
+let fileInputTarget = 'main';
 
 let toastTimer;
 
@@ -63,30 +84,30 @@ function openDB() {
   });
 }
 
-async function dbGet() {
+async function dbGet(key = KEY) {
   const db = await openDB();
   return new Promise((resolve, reject) => {
-    const req = db.transaction(STORE, 'readonly').objectStore(STORE).get(KEY);
+    const req = db.transaction(STORE, 'readonly').objectStore(STORE).get(key);
     req.onsuccess = () => resolve(req.result || null);
     req.onerror = () => reject(req.error);
   });
 }
 
-async function dbSet(value) {
+async function dbSet(value, key = KEY) {
   const db = await openDB();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite');
-    tx.objectStore(STORE).put(value, KEY);
+    tx.objectStore(STORE).put(value, key);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
 }
 
-async function dbClear() {
+async function dbClear(key = KEY) {
   const db = await openDB();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite');
-    tx.objectStore(STORE).delete(KEY);
+    tx.objectStore(STORE).delete(key);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
@@ -110,33 +131,60 @@ async function loadText(text, { filename = 'list.md', handle = null, persist = t
   state.sadItems = parsed.sadItems;
   state.ideas = parsed.ideas;
   if (state.person === IDEAS_KEY && !state.ideas.length) {
-    state.person = 'all';
-  } else if (!state.people.length && state.ideas.length) {
-    state.person = IDEAS_KEY;
-  } else if (state.person !== 'all' && state.person !== IDEAS_KEY && !state.people.includes(state.person)) {
-    state.person = 'all';
+    state.person = defaultTab();
+  } else if (
+    state.person !== IDEAS_KEY &&
+    state.person !== VALUES_TAB &&
+    !state.people.includes(state.person)
+  ) {
+    state.person = defaultTab();
   }
   state.currentPick = null;
   state.nextPick = null;
   state.deckQueues.clear();
   if (persist) {
-    await dbSet({ text, filename, updatedAt: state.updatedAt, handle });
+    await dbSet({ text, filename, updatedAt: state.updatedAt, handle }, KEY);
   }
   render();
 }
 
-async function readHandle(handle, { request = false, silentUnchanged = false } = {}) {
+async function loadValuesText(text, { filename = 'values.md', handle = null, persist = true } = {}) {
+  state.valuesText = text;
+  state.valuesFilename = filename;
+  state.valuesUpdatedAt = Date.now();
+  state.valuesHandle = handle;
+  state.values = parseValuesMarkdown(text);
+  if (persist) {
+    await dbSet({ text, filename, updatedAt: state.valuesUpdatedAt, handle }, VALUES_KEY_DB);
+  }
+  render();
+}
+
+async function readHandle(handle, { target = 'main', request = false, silentUnchanged = false } = {}) {
   if (!handle) return false;
   try {
     let perm = await handle.queryPermission({ mode: 'read' });
     if (perm !== 'granted' && request) {
       perm = await handle.requestPermission({ mode: 'read' });
     }
-    els.reload.dataset.needsPermission = String(perm !== 'granted');
+    if ((target === 'values') === isValuesView()) {
+      els.reload.dataset.needsPermission = String(perm !== 'granted');
+    }
     if (perm !== 'granted') return false;
 
     const file = await handle.getFile();
     const text = await file.text();
+    if (target === 'values') {
+      const changed = text !== state.valuesText || file.name !== state.valuesFilename;
+      if (changed || !state.values.length) {
+        await loadValuesText(text, { filename: file.name, handle });
+        notify(`Updated values from ${file.name}`);
+      } else if (!silentUnchanged) {
+        notify('Values already up to date');
+      }
+      return true;
+    }
+
     const changed = text !== state.text || file.name !== state.filename;
     if (changed || !state.items.length) {
       await loadText(text, { filename: file.name, handle });
@@ -152,20 +200,25 @@ async function readHandle(handle, { request = false, silentUnchanged = false } =
   }
 }
 
-async function chooseFile() {
+async function chooseFile(target = 'main') {
   if ('showOpenFilePicker' in window) {
     try {
       const [handle] = await window.showOpenFilePicker({
         multiple: false,
         types: [{ description: 'Markdown or text', accept: { 'text/markdown': ['.md'], 'text/plain': ['.txt'] } }],
       });
-      await readHandle(handle, { request: true });
+      await readHandle(handle, { target, request: true });
+      if (target === 'values') {
+        state.person = VALUES_TAB;
+        render();
+      }
       els.dialog.close();
       return;
     } catch (err) {
       if (err.name === 'AbortError') return;
     }
   }
+  fileInputTarget = target;
   els.fileInput.value = '';
   els.fileInput.click();
 }
@@ -178,6 +231,16 @@ async function loadSample() {
   notify('Loaded sample list');
 }
 
+async function loadSampleValues() {
+  const res = await fetch('./sample-values.md', { cache: 'no-cache' });
+  const text = await res.text();
+  await loadValuesText(text, { filename: 'sample-values.md', handle: null });
+  state.person = VALUES_TAB;
+  render();
+  els.dialog.close();
+  notify('Loaded sample values');
+}
+
 function toggleTag(tag) {
   if (state.selectedTags.has(tag)) state.selectedTags.delete(tag);
   else state.selectedTags.add(tag);
@@ -185,7 +248,10 @@ function toggleTag(tag) {
 }
 
 const IDEAS_KEY = '__ideas__';
+const VALUES_TAB = '__values__';
 const isIdeasView = () => state.person === IDEAS_KEY;
+const isValuesView = () => state.person === VALUES_TAB;
+const defaultTab = () => state.people[0] || (state.ideas.length ? IDEAS_KEY : VALUES_TAB);
 
 const KICKERS = ['How about…', 'Little boost', 'Try this', 'Why not', 'Good one', 'Right now?'];
 const TAG_EMOJI = [
@@ -338,12 +404,16 @@ const NAMED_THEMES = { me: 'blue', partner: 'green', us: 'pink', kid: 'teal', ki
 const THEME_CYCLE = ['blue', 'green', 'pink', 'teal', 'sage', 'clay'];
 
 function syncTheme() {
-  if (isIdeasView()) {
-    document.documentElement.dataset.theme = 'ideas';
+  if (!state.person) {
+    delete document.documentElement.dataset.theme;
     return;
   }
-  if (state.person === 'all') {
-    delete document.documentElement.dataset.theme;
+  if (isValuesView()) {
+    document.documentElement.dataset.theme = 'values';
+    return;
+  }
+  if (isIdeasView()) {
+    document.documentElement.dataset.theme = 'ideas';
     return;
   }
   const key = state.person.trim().toLowerCase();
@@ -352,12 +422,50 @@ function syncTheme() {
     NAMED_THEMES[key] || THEME_CYCLE[Math.max(idx, 0) % THEME_CYCLE.length];
 }
 
+function renderValues() {
+  const hasValues = state.values.length > 0;
+  els.valuesEmpty.hidden = hasValues;
+  els.valuesGrid.hidden = !hasValues;
+  if (!hasValues) {
+    els.valuesGrid.replaceChildren();
+    return;
+  }
+
+  const cards = state.values.map((section) => {
+    const article = document.createElement('article');
+    article.className = 'value-card';
+
+    if (section.title) {
+      const h2 = document.createElement('h2');
+      h2.textContent = section.title;
+      article.append(h2);
+    }
+
+    for (const block of section.blocks) {
+      if (block.type === 'p') {
+        const p = document.createElement('p');
+        renderRichText(p, block.text, { interactive: true });
+        article.append(p);
+      } else if (block.type === 'ul') {
+        const ul = document.createElement('ul');
+        for (const entry of block.items) {
+          const li = document.createElement('li');
+          renderRichText(li, entry, { interactive: true });
+          ul.append(li);
+        }
+        article.append(ul);
+      }
+    }
+    return article;
+  });
+
+  els.valuesGrid.replaceChildren(...cards);
+}
+
 function renderSad() {
-  const visible = isIdeasView()
+  const visible = isIdeasView() || isValuesView()
     ? []
-    : state.person === 'all'
-      ? state.sadItems
-      : state.sadItems.filter((item) => item.person === state.person);
+    : state.sadItems.filter((item) => item.person === state.person);
 
   els.sad.hidden = visible.length === 0;
   if (!visible.length) {
@@ -365,75 +473,61 @@ function renderSad() {
     return;
   }
 
-  const appendItems = (parent, items) => {
-    items.forEach((item, i) => {
-      if (i > 0) {
-        const sep = document.createElement('span');
-        sep.className = 'sad-sep';
-        sep.setAttribute('aria-hidden', 'true');
-        sep.textContent = '•';
-        parent.append(sep);
-      }
-      const span = document.createElement('span');
-      renderRichText(span, item.text, { interactive: true });
-      parent.append(span);
-    });
-  };
+  const p = document.createElement('p');
+  const label = document.createElement('span');
+  label.className = 'sad-label';
+  label.textContent = 'Sad? Could be one of these: ';
+  p.append(label);
 
-  if (state.person !== 'all') {
-    const p = document.createElement('p');
-    const label = document.createElement('span');
-    label.className = 'sad-label';
-    label.textContent = 'Sad? Could be one of these: ';
-    p.append(label);
-    appendItems(p, visible);
-    els.sad.replaceChildren(p);
-    return;
-  }
+  visible.forEach((item, i) => {
+    if (i > 0) {
+      const sep = document.createElement('span');
+      sep.className = 'sad-sep';
+      sep.setAttribute('aria-hidden', 'true');
+      sep.textContent = '•';
+      p.append(sep);
+    }
+    const span = document.createElement('span');
+    renderRichText(span, item.text, { interactive: true });
+    p.append(span);
+  });
 
-  const heading = document.createElement('p');
-  heading.className = 'sad-label';
-  heading.textContent = 'Sad? Could be one of these:';
-
-  const lines = [heading];
-  for (const person of state.people) {
-    const group = visible.filter((item) => item.person === person);
-    if (!group.length) continue;
-    const p = document.createElement('p');
-    const who = document.createElement('span');
-    who.className = 'sad-label';
-    who.textContent = person;
-    p.append(who, document.createTextNode(' — '));
-    appendItems(p, group);
-    lines.push(p);
-  }
-  els.sad.replaceChildren(...lines);
+  els.sad.replaceChildren(p);
 }
 
 function render() {
   syncTheme();
-  const hasItems = state.items.length > 0 || state.sadItems.length > 0 || state.ideas.length > 0;
-  els.empty.hidden = hasItems;
-  els.app.hidden = !hasItems;
-  els.who.hidden = !hasItems;
-  els.reload.hidden = !hasItems;
+  const hasMain = state.items.length > 0 || state.sadItems.length > 0 || state.ideas.length > 0;
+  const hasValues = state.values.length > 0;
+  const hasAny = hasMain || hasValues;
+  els.empty.hidden = hasAny;
+  els.app.hidden = !hasAny;
+  els.who.hidden = !hasAny;
+  els.reload.hidden = !hasAny;
   els.reloadDialog.hidden = !state.handle;
-  els.clearData.hidden = !hasItems;
+  els.clearData.hidden = !hasMain;
+  els.clearValues.hidden = !hasValues;
 
-  const when = state.updatedAt
-    ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(state.updatedAt)
-    : '';
+  const fmtTime = (ts) =>
+    ts ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(ts) : '';
+
   const parts = [];
   if (state.items.length) parts.push(`${state.items.length} happy`);
   if (state.sadItems.length) parts.push(`${state.sadItems.length} sad`);
   if (state.ideas.length) parts.push(`${state.ideas.length} ideas`);
-  els.sourceStatus.textContent = hasItems
+  const when = fmtTime(state.updatedAt);
+  els.sourceStatus.textContent = hasMain
     ? `${state.filename} · ${parts.join(' · ')}${when ? ` · ${when}` : ''}`
-    : 'No file loaded yet.';
+    : 'No main file loaded yet.';
 
-  if (!hasItems) return;
+  const vWhen = fmtTime(state.valuesUpdatedAt);
+  els.valuesStatus.textContent = hasValues
+    ? `${state.valuesFilename} · ${state.values.length} ${state.values.length === 1 ? 'value' : 'values'}${vWhen ? ` · ${vWhen}` : ''}`
+    : 'No values file loaded yet.';
 
-  // Populate 1-tap person segmented bar (+ separated Ideas pill)
+  if (!hasAny) return;
+
+  // Populate 1-tap person segmented bar (+ separated Ideas & Values pills)
   const makeWhoBtn = (val, label) => {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -448,20 +542,33 @@ function render() {
     return btn;
   };
 
-  const whoNodes = [];
-  if (state.people.length) {
-    whoNodes.push(makeWhoBtn('all', 'All'), ...state.people.map((p) => makeWhoBtn(p, p)));
+  const whoNodes = state.people.map((p) => makeWhoBtn(p, p));
+  const extraNodes = [];
+  if (state.ideas.length) extraNodes.push(makeWhoBtn(IDEAS_KEY, '✷ Ideas'));
+  extraNodes.push(makeWhoBtn(VALUES_TAB, '⚭ Values'));
+  if (whoNodes.length && extraNodes.length) {
+    const sep = document.createElement('span');
+    sep.className = 'who-sep';
+    sep.setAttribute('aria-hidden', 'true');
+    whoNodes.push(sep);
   }
-  if (state.ideas.length) {
-    if (whoNodes.length) {
-      const sep = document.createElement('span');
-      sep.className = 'who-sep';
-      sep.setAttribute('aria-hidden', 'true');
-      whoNodes.push(sep);
-    }
-    whoNodes.push(makeWhoBtn(IDEAS_KEY, 'Ideas'));
-  }
+  whoNodes.push(...extraNodes);
   els.who.replaceChildren(...whoNodes);
+  els.who.querySelector('[aria-pressed="true"]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+
+  if (isValuesView()) {
+    els.filters.hidden = true;
+    els.roulette.hidden = true;
+    els.list.hidden = true;
+    els.sad.hidden = true;
+    els.valuesView.hidden = false;
+    renderValues();
+    return;
+  }
+
+  els.valuesView.hidden = true;
+  els.roulette.hidden = false;
+  els.list.hidden = false;
 
   // Scope available tags to currently selected view
   const availableTags = isIdeasView()
@@ -511,13 +618,6 @@ function render() {
     const textSpan = document.createElement('span');
     renderRichText(textSpan, item.text, { interactive: true });
     li.append(textSpan);
-
-    if (!isIdeasView() && state.person === 'all' && state.people.length > 1) {
-      const whoSpan = document.createElement('span');
-      whoSpan.className = 'item-who';
-      whoSpan.textContent = item.person;
-      li.append(whoSpan);
-    }
     return li;
   });
   els.list.replaceChildren(...rows);
@@ -526,7 +626,7 @@ function render() {
 
 // Event wiring
 $('home').addEventListener('click', () => {
-  state.person = 'all';
+  state.person = defaultTab();
   state.selectedTags.clear();
   render();
 });
@@ -611,21 +711,34 @@ els.spin.addEventListener('keydown', (e) => {
 });
 
 els.openSource.addEventListener('click', () => els.dialog.showModal());
-$('choose-empty').addEventListener('click', chooseFile);
-$('choose-dialog').addEventListener('click', chooseFile);
+$('choose-empty').addEventListener('click', () => chooseFile('main'));
+$('choose-dialog').addEventListener('click', () => chooseFile('main'));
+$('choose-values-empty').addEventListener('click', () => chooseFile('values'));
+$('choose-values-dialog').addEventListener('click', () => chooseFile('values'));
 $('sample-empty').addEventListener('click', loadSample);
 $('sample-dialog').addEventListener('click', loadSample);
+$('sample-values-empty').addEventListener('click', loadSampleValues);
 
 const handleReloadClick = async () => {
-  if (state.handle) await readHandle(state.handle, { request: true });
-  else await chooseFile();
+  if (isValuesView()) {
+    if (state.valuesHandle) await readHandle(state.valuesHandle, { target: 'values', request: true });
+    else await chooseFile('values');
+  } else if (state.handle) {
+    await readHandle(state.handle, { target: 'main', request: true });
+  } else {
+    await chooseFile('main');
+  }
   if (els.dialog.open) els.dialog.close();
 };
 els.reload.addEventListener('click', handleReloadClick);
-els.reloadDialog.addEventListener('click', handleReloadClick);
+els.reloadDialog.addEventListener('click', async () => {
+  if (state.handle) await readHandle(state.handle, { target: 'main', request: true });
+  else await chooseFile('main');
+  if (els.dialog.open) els.dialog.close();
+});
 
 els.clearData.addEventListener('click', async () => {
-  await dbClear();
+  await dbClear(KEY);
   state.text = '';
   state.filename = '';
   state.updatedAt = null;
@@ -634,7 +747,7 @@ els.clearData.addEventListener('click', async () => {
   state.items = [];
   state.sadItems = [];
   state.ideas = [];
-  state.person = 'all';
+  state.person = state.values.length ? VALUES_TAB : '';
   state.selectedTags.clear();
   state.currentPick = null;
   state.nextPick = null;
@@ -645,17 +758,40 @@ els.clearData.addEventListener('click', async () => {
   notify('Local data cleared');
 });
 
+els.clearValues.addEventListener('click', async () => {
+  await dbClear(VALUES_KEY_DB);
+  state.valuesText = '';
+  state.valuesFilename = '';
+  state.valuesUpdatedAt = null;
+  state.valuesHandle = null;
+  state.values = [];
+  if (isValuesView() && !state.people.length && !state.ideas.length) {
+    state.person = '';
+  }
+  render();
+  els.dialog.close();
+  notify('Values cleared');
+});
+
 els.fileInput.addEventListener('change', async () => {
   const file = els.fileInput.files?.[0];
   if (!file) return;
-  await loadText(await file.text(), { filename: file.name, handle: null });
+  const text = await file.text();
+  if (fileInputTarget === 'values') {
+    await loadValuesText(text, { filename: file.name, handle: null });
+    state.person = VALUES_TAB;
+    render();
+    notify(`Loaded values from ${file.name}`);
+  } else {
+    await loadText(text, { filename: file.name, handle: null });
+    notify(`Loaded ${file.name}`);
+  }
   els.dialog.close();
-  notify(`Loaded ${file.name}`);
 });
 
 // Keyboard shortcut: press 'r' to flick card
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'r' || e.metaKey || e.ctrlKey || e.altKey || els.dialog.open) return;
+  if (e.key !== 'r' || e.metaKey || e.ctrlKey || e.altKey || els.dialog.open || isValuesView()) return;
   if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
   if (!isDeckDisabled() && !els.app.hidden) dealNext();
 });
@@ -665,7 +801,15 @@ let pull = null;
 const PULL_THRESHOLD = 56;
 
 document.addEventListener('touchstart', (e) => {
-  if (e.touches.length !== 1 || window.scrollY > 0 || els.spin.scrollTop > 0 || els.dialog.open || els.app.hidden || isDeckDisabled()) return;
+  if (
+    e.touches.length !== 1 ||
+    window.scrollY > 0 ||
+    els.spin.scrollTop > 0 ||
+    els.dialog.open ||
+    els.app.hidden ||
+    isValuesView() ||
+    isDeckDisabled()
+  ) return;
   if (e.target.closest('.controls')) return;
   const t = e.touches[0];
   pull = { x0: t.clientX, y0: t.clientY, dy: 0, active: false, armed: false };
@@ -717,11 +861,11 @@ const endPull = () => {
 document.addEventListener('touchend', endPull, { passive: true });
 document.addEventListener('touchcancel', endPull, { passive: true });
 
-// Auto-refresh linked file when returning to app
+// Auto-refresh linked files when returning to app
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && state.handle) {
-    readHandle(state.handle, { request: false, silentUnchanged: true });
-  }
+  if (document.visibilityState !== 'visible') return;
+  if (state.handle) readHandle(state.handle, { target: 'main', request: false, silentUnchanged: true });
+  if (state.valuesHandle) readHandle(state.valuesHandle, { target: 'values', request: false, silentUnchanged: true });
 });
 
 // Desktop drag & drop
@@ -735,18 +879,25 @@ document.addEventListener('dragleave', (e) => {
 document.addEventListener('drop', async (e) => {
   e.preventDefault();
   document.body.classList.remove('dragging');
+  const target = isValuesView() ? 'values' : 'main';
   const item = e.dataTransfer?.items?.[0];
   if (item?.getAsFileSystemHandle) {
     const handle = await item.getAsFileSystemHandle();
     if (handle?.kind === 'file') {
-      await readHandle(handle, { request: true });
+      await readHandle(handle, { target, request: true });
       return;
     }
   }
   const file = e.dataTransfer?.files?.[0];
   if (file) {
-    await loadText(await file.text(), { filename: file.name, handle: null });
-    notify(`Loaded ${file.name}`);
+    const text = await file.text();
+    if (target === 'values') {
+      await loadValuesText(text, { filename: file.name, handle: null });
+      notify(`Loaded values from ${file.name}`);
+    } else {
+      await loadText(text, { filename: file.name, handle: null });
+      notify(`Loaded ${file.name}`);
+    }
   }
 });
 
@@ -773,7 +924,20 @@ if ('launchQueue' in window) {
 
 // Initial hydration from IndexedDB
 (async () => {
-  const saved = await dbGet().catch(() => null);
+  const [saved, savedValues] = await Promise.all([
+    dbGet(KEY).catch(() => null),
+    dbGet(VALUES_KEY_DB).catch(() => null),
+  ]);
+
+  if (savedValues?.text) {
+    await loadValuesText(savedValues.text, {
+      filename: savedValues.filename || 'values.md',
+      handle: savedValues.handle || null,
+      persist: false,
+    });
+    state.valuesUpdatedAt = savedValues.updatedAt || null;
+  }
+
   if (saved?.text) {
     await loadText(saved.text, {
       filename: saved.filename || 'list.md',
@@ -781,17 +945,26 @@ if ('launchQueue' in window) {
       persist: false,
     });
     state.updatedAt = saved.updatedAt || null;
-    render();
-    if (saved.handle) {
-      await readHandle(saved.handle, { request: false, silentUnchanged: true });
-    }
-  } else {
-    render();
+  } else if (savedValues?.text) {
+    state.person = VALUES_TAB;
   }
 
-  if (location.search.includes('shared=1')) {
+  if (location.search.includes('shared=values')) {
+    state.person = VALUES_TAB;
+    history.replaceState(null, '', './');
+    notify('Updated values from shared note');
+  } else if (location.search.includes('shared=1')) {
     history.replaceState(null, '', './');
     notify('Updated from shared note');
+  }
+
+  render();
+
+  if (saved?.handle) {
+    await readHandle(saved.handle, { target: 'main', request: false, silentUnchanged: true });
+  }
+  if (savedValues?.handle) {
+    await readHandle(savedValues.handle, { target: 'values', request: false, silentUnchanged: true });
   }
 
   if ('serviceWorker' in navigator) {

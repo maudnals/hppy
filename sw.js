@@ -1,4 +1,4 @@
-const CACHE = 'hppy-v41';
+const CACHE = 'hppy-v44';
 const ASSETS = [
   './',
   './index.html',
@@ -6,6 +6,7 @@ const ASSETS = [
   './app.js',
   './parser.js',
   './sample.md',
+  './sample-values.md',
   './manifest.webmanifest',
   './icon.svg',
   './icon-192.png',
@@ -26,7 +27,7 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
-function saveSharedToIDB(text, filename) {
+function saveSharedToIDB(text, filename, key = 'current') {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open('hppy-db', 1);
     req.onupgradeneeded = () => req.result.createObjectStore('state');
@@ -35,7 +36,7 @@ function saveSharedToIDB(text, filename) {
       const tx = req.result.transaction('state', 'readwrite');
       tx.objectStore('state').put(
         { text, filename, updatedAt: Date.now(), handle: null },
-        'current',
+        key,
       );
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
@@ -65,10 +66,11 @@ self.addEventListener('fetch', (event) => {
         }
       }
 
+      const isValues = /\bvalues?\b/i.test(filename);
       if (text.trim()) {
-        await saveSharedToIDB(text, filename);
+        await saveSharedToIDB(text, filename, isValues ? 'values' : 'current');
       }
-      return Response.redirect('./?shared=1', 303);
+      return Response.redirect(isValues ? './?shared=values' : './?shared=1', 303);
     })());
     return;
   }

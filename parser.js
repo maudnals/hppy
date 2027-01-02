@@ -212,3 +212,70 @@ export function tokenizeText(text = '') {
   }
   return tokens;
 }
+
+export function parseValuesMarkdown(markdown = '') {
+  const lines = markdown.split(/\r?\n/);
+  const hasH2 = lines.some((l) => H2_RE.test(l));
+  const titleRe = hasH2 ? H2_RE : H1_RE;
+
+  const sections = [];
+  let current = null;
+  let paraLines = [];
+  let listItems = [];
+
+  const flushPara = () => {
+    if (!paraLines.length) return;
+    if (!current) {
+      current = { title: '', blocks: [] };
+      sections.push(current);
+    }
+    current.blocks.push({ type: 'p', text: paraLines.join(' ') });
+    paraLines = [];
+  };
+
+  const flushList = () => {
+    if (!listItems.length) return;
+    if (!current) {
+      current = { title: '', blocks: [] };
+      sections.push(current);
+    }
+    current.blocks.push({ type: 'ul', items: listItems });
+    listItems = [];
+  };
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+
+    if (hasH2 && H1_RE.test(rawLine)) continue;
+
+    const titleMatch = rawLine.match(titleRe);
+    if (titleMatch) {
+      flushPara();
+      flushList();
+      current = { title: titleMatch[1].trim(), blocks: [] };
+      sections.push(current);
+      continue;
+    }
+
+    if (!trimmed) {
+      flushPara();
+      flushList();
+      continue;
+    }
+
+    const bulletMatch = rawLine.match(BULLET_RE);
+    if (bulletMatch) {
+      flushPara();
+      listItems.push(bulletMatch[1].trim());
+      continue;
+    }
+
+    flushList();
+    paraLines.push(trimmed);
+  }
+
+  flushPara();
+  flushList();
+
+  return sections.filter((s) => s.title || s.blocks.length);
+}

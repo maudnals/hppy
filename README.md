@@ -9,7 +9,7 @@ A minimalistic, completely private, offline-first **happiness makers roulette** 
 
 ## Features
 
-- **1-tap person switcher & mobile thumb dock**: Segmented pill bar built dynamically from your Markdown headings (plus **All**). On mobile (`≤ 40rem`), both the `#tag` filters and person pills anchor to a translucent bottom dock for easy thumb access. Clicking **`hppy`** resets all filters and returns to **All**.
+- **1-tap person switcher & mobile thumb dock**: Segmented pill bar built dynamically from your Markdown headings. On mobile (`≤ 40rem`), both the `#tag` filters and switcher pills anchor to a translucent bottom dock for easy thumb access. Clicking **`hppy`** resets tag filters and returns to your first tab.
 - **OR tag filters with pinned reset**: Single-row horizontally scrollable `#tag` strip scoped to the selected person, matching any selected tag, with a pinned **`× Clear`** button right beside the strip whenever filters are active (so you never have to scroll to reset). List rows stay clutter-free without inline tag badges.
 - **Swipeable & tappable 3-card deck**:
   - Always displays a random matching idea by default (with fixed deck height so spinning never shifts the page).
@@ -51,6 +51,7 @@ Keep a single `.md` file anywhere you prefer (local folder, Syncthing, Google Dr
 - **Items**: Supports `-`, `*`, `+`, task lists (`- [ ]` / `- [x]`), and numbered items (`1.`).
 - **Sadness makers**: Displayed as a quiet, muted, text-only reminder at the bottom of the list (`Sad? Could be one of these: item1 • item2 • …`), grouped per person in **All** view and unaffected by `#tag` filters.
 - **Standalone `Ideas` section**: Add an `## Ideas` (or `# Ideas`) section for quotes, reminders, or tips. It appears after a subtle divider in the switcher bar, stays separate from **All**, supports optional `#tags` (the tag bar appears only when Ideas include `#tags`), hides the card kicker, and uses a deep dusk purple tint (`#281a3e`).
+- **Personal `Values` tab**: Load a separate Markdown file with titled value sections (`## Value` or `# Value` + paragraphs/bullets). Displays each value as a spacious, larger card (stacked vertically on mobile, 2-column grid on desktop) on a warm bronze-stone tint (`#291f17`). On Pixel, sharing a note with "values" in its title via **Share → hppy** updates this tab directly.
 - **Tags & links**: Inline Unicode-safe `#tags` are extracted as lowercase filters and stripped from the item text. Markdown links (`[label](https://...)`) and bare `https://` URLs render as safe clickable links (opening in a new tab with `noopener noreferrer`, zero `innerHTML`).
 
 ---
